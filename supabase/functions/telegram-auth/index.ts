@@ -14,6 +14,25 @@ function json(body: unknown, status = 200) {
 
 const encoder = new TextEncoder();
 
+async function findAuthUserByEmail(admin: any, email: string) {
+  const target = email.toLowerCase();
+  const pageSize = 1000;
+  const maxPages = 1000;
+
+  for (let page = 1; page <= maxPages; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: pageSize });
+    if (error) throw error;
+    const users = Array.isArray(data?.users) ? data.users : [];
+    const found = users.find((user: any) =>
+      String(user.email || "").toLowerCase() === target
+    );
+    if (found) return found;
+    if (users.length < pageSize) return null;
+  }
+
+  throw new Error("Auth user recovery exceeded the pagination safety limit");
+}
+
 async function hmacSha256(keyBytes: Uint8Array, value: string) {
   const key = await crypto.subtle.importKey(
     "raw",
@@ -290,14 +309,7 @@ Deno.serve(async (req: Request) => {
     // Recover safely if an earlier request created the Auth user but failed before
     // inserting the Telegram mapping row.
     if (!authUser) {
-      const { data: page, error: listError } = await admin.auth.admin.listUsers({
-        page: 1,
-        perPage: 1000,
-      });
-      if (listError) throw listError;
-      authUser = (page.users || []).find((user: any) =>
-        String(user.email || "").toLowerCase() === syntheticEmail
-      ) || null;
+      authUser = await findAuthUserByEmail(admin, syntheticEmail);
     }
 
     if (!authUser) {
@@ -322,14 +334,7 @@ Deno.serve(async (req: Request) => {
         },
       });
       if (error) {
-        const { data: recovered, error: recoverError } = await admin.auth.admin.listUsers({
-          page: 1,
-          perPage: 1000,
-        });
-        if (recoverError) throw recoverError;
-        authUser = (recovered.users || []).find((user: any) =>
-          String(user.email || "").toLowerCase() === syntheticEmail
-        ) || null;
+        authUser = await findAuthUserByEmail(admin, syntheticEmail);
         if (!authUser) throw error;
       } else {
         authUser = data.user;
