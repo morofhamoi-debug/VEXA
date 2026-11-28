@@ -1,16 +1,17 @@
 {
-  "name": "vexa-telegram-webhook",
+  "name": "vexa-render",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx server.ts"
+    "start": "tsx server.ts",
+    "test": "node scripts/check-syntax.mjs && node --experimental-strip-types --check server.ts"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.95.0",
-    "tsx": "^4.20.6"
+    "tsx": "4.20.6"
   }
 }
