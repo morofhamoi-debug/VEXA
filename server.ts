@@ -304,7 +304,7 @@ async function handleMe(req: Request) {
       telegramId = normalizeTelegramUserId(link?.telegram_id);
       if (!telegramId) telegramIdSource = "missing";
     }
-    const { data: isAdmin, error: roleError } = await client.rpc("market_admin_is_authorized", { p_actor_id: user.id });
+    const { data: isAdmin, error: roleError } = await client.rpc("market_explicit_admin_is_authorized", { p_actor_id: user.id });
     if (roleError) throw roleError;
     const role = resolveVexaRole({
       telegramId,
