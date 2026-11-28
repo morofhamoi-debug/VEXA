@@ -367,7 +367,7 @@ const handler = withSupabase({ auth: "user" }, async (req, ctx) => {
             (duration !== null && (!Number.isSafeInteger(duration) || duration < 1 || duration > 525600))) {
           return response({ error: "Invalid restriction parameters" }, 400);
         }
-        if (body.restriction_type === "full_access") await requireOwner(ctx, actorId);
+        if (body.restriction_type !== "trading") await requireOwner(ctx, actorId);
         const { data, error } = await ctx.supabaseAdmin.rpc("market_admin_set_restriction", {
           p_actor_id: actorId, p_user_id: body.user_id,
           p_restriction_type: body.restriction_type,
@@ -381,7 +381,7 @@ const handler = withSupabase({ auth: "user" }, async (req, ctx) => {
         if (type !== null && !["full_access","trading","listing","wallet","collectibles"].includes(type)) {
           return response({ error: "Invalid restriction type" }, 400);
         }
-        if (type === null || type === "full_access") await requireOwner(ctx, actorId);
+        if (type !== "trading") await requireOwner(ctx, actorId);
         const { data, error } = await ctx.supabaseAdmin.rpc("market_admin_lift_restrictions", {
           p_actor_id: actorId, p_user_id: body.user_id, p_restriction_type: type,
         });
