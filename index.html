@@ -187,8 +187,16 @@
           tg.HapticFeedback.impactOccurred("light");
           return;
         }
-        if (navigator && typeof navigator.vibrate === "function") navigator.vibrate(8);
-      } catch (_) {}
+      } catch (error) {
+        console.debug("[VEXA haptics] Telegram feedback unavailable", error instanceof Error ? error.name : "UnknownError");
+      }
+      try {
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(8);
+        }
+      } catch (error) {
+        console.debug("[VEXA haptics] Vibration unavailable", error instanceof Error ? error.name : "UnknownError");
+      }
     }
     function notice(message) {
       $("noticeRoot").innerHTML = '<div class="notice">' + escapeHtml(message) + '</div>';
@@ -988,7 +996,10 @@
 
     async function start() {
       if (tg) {
-        try { tg.ready(); tg.expand(); } catch (_) {}
+        try { tg.ready(); tg.expand(); }
+        catch (error) {
+          console.debug("[VEXA Telegram WebApp setup]", error instanceof Error ? error.name : "UnknownError");
+        }
       }
       if (!supabase) {
         $("authHint").textContent = "Не удалось подключить NFT 𝙺𝚑𝚊𝚖𝚘𝚒 к Supabase. Проверь config.js.";
