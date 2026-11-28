@@ -12,8 +12,9 @@ try {
   // Keep the explicit service-role variable as a fallback.
 }
 const MINI_APP_URL = Deno.env.get("MINI_APP_URL") || "";
-const OWNER_ID = (Deno.env.get("OWNER_ID") || Deno.env.get("BOT_OWNER_ID") || "").trim();
-const OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(OWNER_ID);
+// Legacy rollback handler only. The active bot reads OWNER_ID exclusively in Render.
+const BOT_OWNER_ID = (Deno.env.get("BOT_OWNER_ID") || "").trim();
+const BOT_BOT_OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(BOT_OWNER_ID);
 const TG_API = "https://api.telegram.org/bot" + BOT_TOKEN + "/";
 let admin: any = null;
 
@@ -231,7 +232,7 @@ async function ensureUser(from: any) {
     firstName,
     displayName,
     username,
-    isOwner: OWNER_ID_CONFIGURED && telegramId === OWNER_ID,
+    isOwner: BOT_OWNER_ID_CONFIGURED && telegramId === BOT_OWNER_ID,
   };
 }
 
@@ -419,8 +420,8 @@ async function countRows(table: string, filter?: { column: string; value: string
 }
 
 function ownerOnly(user: any) {
-  return OWNER_ID_CONFIGURED && user?.isOwner === true &&
-    String(user.telegramId) === OWNER_ID;
+  return BOT_OWNER_ID_CONFIGURED && user?.isOwner === true &&
+    String(user.telegramId) === BOT_OWNER_ID;
 }
 
 async function showOwnerPanel(chatId: number, user: any) {
@@ -491,7 +492,7 @@ async function showOwnerHealth(chatId: number, user: any) {
   const lines = [
     "Telegram Bot Token: " + (BOT_TOKEN ? "✅" : "❌"),
     "Webhook Secret: " + (WEBHOOK_SECRET ? "✅" : "❌"),
-    "OWNER_ID: " + (OWNER_ID_CONFIGURED ? "✅" : "❌"),
+    "BOT_OWNER_ID: " + (BOT_OWNER_ID_CONFIGURED ? "✅" : "❌"),
     "Supabase service key: " + (SERVICE_KEY ? "✅" : "❌"),
     "Mini App URL: " + (MINI_APP_URL ? "✅" : "❌"),
   ];
@@ -696,7 +697,7 @@ async function processMessage(message: any, user: any) {
   if (command === "/id") {
     return await sendMessage(chatId,
       "Твой Telegram ID: <code>" + html(user.telegramId) + "</code>\n" +
-      "Для владельца в Supabase используется секрет <code>OWNER_ID</code>.");
+      "Для владельца в Supabase используется legacy-секрет <code>BOT_OWNER_ID</code>.");
   }
   if (command === "/owner" || command === "/admin") {
     if (!ownerOnly(user)) {
@@ -735,7 +736,7 @@ Deno.serve(async (req: Request) => {
       telegram_webhook_secret: !!WEBHOOK_SECRET,
       supabase_service_key: !!SERVICE_KEY,
       mini_app_url: !!MINI_APP_URL,
-      bot_owner_id_configured: OWNER_ID_CONFIGURED
+      bot_owner_id_configured: BOT_OWNER_ID_CONFIGURED
     }
   });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
