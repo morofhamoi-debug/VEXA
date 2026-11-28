@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>VEXA</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.0"></script>
+  <script src="./config.js"></script>
+  <style>
+    :root{--bg:#f7f7fa;--card:#fff;--text:#17171b;--muted:#8d8d98;--line:#ececf1;--accent:#8b5cf6;--accent-soft:#f1ebff;--radius:20px}
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+    body{padding-bottom:calc(82px + env(safe-area-inset-bottom))}
+    button,input{font:inherit}
+    button{cursor:pointer}
+    .hidden{display:none!important}
+    .shell{width:min(100%,760px);margin:0 auto;padding:0 16px}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:22px;letter-spacing:-.7px}
+    .brand-mark{width:34px;height:34px;border-radius:12px;background:linear-gradient(135deg,#8b5cf6,#c084fc);display:grid;place-items:center;color:#fff;font-size:20px}
+    .muted{color:var(--muted)}
+    .primary{border:0;border-radius:15px;background:var(--accent);color:#fff;font-weight:700;padding:15px 18px;width:100%;box-shadow:0 7px 18px rgba(139,92,246,.18)}
+    .secondary{border:1px solid var(--line);border-radius:15px;background:#fff;color:var(--text);font-weight:650;padding:14px 18px;width:100%}
+    .auth-screen{min-height:100svh;display:flex;align-items:center;justify-content:center;padding:32px 20px}
+    .auth-card{width:min(100%,390px);background:#fff;border:1px solid var(--line);border-radius:26px;padding:28px;box-shadow:0 12px 40px rgba(25,20,45,.05)}
+    .auth-card .brand{justify-content:center;margin-bottom:34px}
+    .auth-title{text-align:center;font-size:25px;line-height:1.15;letter-spacing:-.8px;margin:0 0 9px}
+    .auth-sub{text-align:center;color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 26px}
+    .auth-actions{display:grid;gap:10px}
+    .tg-button{display:flex;align-items:center;justify-content:center;gap:10px}
+    .tg-icon{width:21px;height:21px;display:inline-block}
+    .email-box{display:grid;gap:10px;margin-top:14px}
+    .email-box input{width:100%;border:1px solid var(--line);border-radius:14px;padding:14px;background:#fff;outline:none}
+    .email-box input:focus{border-color:var(--accent)}
+    .small-note{text-align:center;color:var(--muted);font-size:12px;line-height:1.5;margin:19px 0 0}
+    .topbar{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.94);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+    .topbar-inner{height:60px;display:flex;align-items:center;justify-content:space-between}
+    .avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;background:var(--accent-soft);display:grid;place-items:center;color:var(--accent);font-weight:800;border:0}
+    .page{padding-top:24px}
+    .page-title{font-size:27px;font-weight:850;letter-spacing:-1px;margin:0}
+    .page-sub{font-size:14px;color:var(--muted);margin:5px 0 20px}
+    .tabs{display:flex;gap:8px;margin:0 0 18px}
+    .tab{border:0;border-radius:999px;background:#fff;color:var(--muted);padding:9px 15px;font-size:13px;font-weight:700}
+    .tab.active{background:var(--accent-soft);color:var(--accent)}
+    .gift-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .gift-card{overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:18px;text-align:left;padding:0;min-width:0}
+    .gift-art{height:154px;background:linear-gradient(145deg,#eee7ff,#f9e9f4);display:grid;place-items:center;overflow:hidden}
+    .gift-art img{width:100%;height:100%;object-fit:cover}
+    .gift-emoji{font-size:64px;filter:drop-shadow(0 8px 8px rgba(80,60,120,.12))}
+    .gift-info{padding:12px}
+    .gift-name{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .gift-rarity{font-size:12px;color:var(--muted);margin-top:4px}
+    .gift-price{font-size:13px;font-weight:750;margin-top:10px}
+    .empty{background:#fff;border:1px dashed #ded9e9;border-radius:20px;padding:34px 20px;text-align:center;margin-top:10px}
+    .empty-icon{font-size:42px;margin-bottom:12px}
+    .empty h3{margin:0 0 7px;font-size:17px}
+    .empty p{color:var(--muted);font-size:13px;line-height:1.55;margin:0}
+    .list{display:grid;gap:10px}
+    .collection-row{display:flex;align-items:center;gap:13px;padding:13px;background:#fff;border:1px solid var(--line);border-radius:17px}
+    .collection-cover{width:56px;height:56px;border-radius:14px;background:var(--accent-soft);overflow:hidden;display:grid;place-items:center;font-size:25px;flex-shrink:0}
+    .collection-cover img{width:100%;height:100%;object-fit:cover}
+    .collection-name{font-weight:800;font-size:14px}
+    .collection-description{font-size:12px;color:var(--muted);margin-top:4px}
+    .profile-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:20px}
+    .profile-main{display:flex;align-items:center;gap:14px}
+    .profile-avatar{width:58px;height:58px;border-radius:50%;object-fit:cover;background:var(--accent-soft);display:grid;place-items:center;color:var(--accent);font-size:22px;font-weight:800}
+    .profile-name{font-weight:850;font-size:18px}
+    .profile-handle{font-size:13px;color:var(--muted);margin-top:3px}
+    .profile-id{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:15px;margin-top:17px;word-break:break-all}
+    .logout{margin-top:16px;border:1px solid #f0d9df;background:#fff;color:#d34b65;border-radius:14px;padding:13px 15px;width:100%;font-weight:700}
+    .bottom-nav{position:fixed;z-index:10;bottom:0;left:0;right:0;background:rgba(255,255,255,.96);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+    .nav-inner{width:min(100%,480px);margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+    .nav-button{display:grid;justify-items:center;gap:4px;padding:6px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:11px;font-weight:650}
+    .nav-button .nav-icon{font-size:20px;line-height:1.1}
+    .nav-button.active{color:var(--accent);background:var(--accent-soft)}
+    .modal-backdrop{position:fixed;z-index:30;inset:0;background:rgba(15,12,25,.38);display:flex;align-items:flex-end;justify-content:center;padding:16px}
+    .modal{width:min(100%,460px);background:#fff;border-radius:24px;padding:22px;box-shadow:0 18px 60px rgba(0,0,0,.2);margin-bottom:env(safe-area-inset-bottom)}
+    .modal h3{margin:0 0 9px;font-size:19px}
+    .modal p{margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+    .modal-actions{margin-top:18px;display:grid;gap:9px}
+    .notice{position:fixed;z-index:50;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top));width:min(520px,calc(100% - 32px));margin:auto;background:#24222b;color:#fff;padding:13px 16px;border-radius:14px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.2)}
+    .loading{min-height:70svh;display:grid;place-items:center;color:var(--muted);font-size:14px}
+    @media(min-width:560px){.gift-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.gift-art{height:180px}}
+  </style>
+</head>
+<body>
+  <section id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand"><span class="brand-mark">V</span><span>VEXA</span></div>
+      <h1 class="auth-title">NFT-подарки<br>в одном месте</h1>
+      <p class="auth-sub">Коллекционируй, храни и обменивайся подарками.</p>
+      <div class="auth-actions">
+        <button id="telegramLogin" class="primary tg-button" type="button">
+          <svg class="tg-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill="currentColor" d="M21.8 4.2 18.5 20c-.25 1.1-.9 1.35-1.85.84l-5.1-3.75-2.46 2.37c-.27.27-.5.5-1.02.5l.36-5.2 9.47-8.55c.42-.37-.1-.58-.65-.21L5.55 13.13.55 11.57c-1.08-.34-1.1-1.08.23-1.58L20.3 2.48c.9-.33 1.7.22 1.5 1.72Z"/></svg>
+          Продолжить через Telegram
+        </button>
+        <button id="emailToggle" class="secondary" type="button">Войти по почте</button>
+      </div>
+      <form id="emailForm" class="email-box hidden">
+        <input id="emailInput" type="email" placeholder="Твоя электронная почта" autocomplete="email" required>
+        <button class="primary" type="submit">Получить ссылку для входа</button>
+      </form>
+      <p class="small-note" id="authHint">Открой VEXA через Telegram Mini App или войди по электронной почте.</p>
+    </div>
+  </section>
+
+  <section id="appScreen" class="hidden">
+    <header class="topbar">
+      <div class="shell topbar-inner">
+        <div class="brand"><span class="brand-mark">V</span><span>VEXA</span></div>
+        <button id="headerAvatar" class="avatar" aria-label="Профиль">V</button>
+      </div>
+    </header>
+    <main class="shell page">
+      <div id="pageContent" class="loading">Загружаем VEXA…</div>
+    </main>
+    <nav class="bottom-nav" aria-label="Основная навигация">
+      <div class="nav-inner">
+        <button class="nav-button active" data-tab="gifts"><span class="nav-icon">🎁</span><span>Подарки</span></button>
+        <button class="nav-button" data-tab="mine"><span class="nav-icon">🧸</span><span>Мои</span></button>
+        <button class="nav-button" data-tab="profile"><span class="nav-icon">👤</span><span>Профиль</span></button>
+      </div>
+    </nav>
+  </section>
+
+  <div id="modalRoot" class="hidden"></div>
+  <div id="noticeRoot" class="hidden"></div>
+
+  <script>
+    "use strict";
+    const CFG = window.VEXA_CONFIG || {};
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    const supabase = window.supabase && CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY
+      ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
+      : null;
+    const $ = (id) => document.getElementById(id);
+    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],tab:"gifts",filter:"gifts" };
+
+    function escapeHtml(value) {
+      return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch) {
+        return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
+      });
+    }
+    function notice(message) {
+      $("noticeRoot").innerHTML = '<div class="notice">' + escapeHtml(message) + '</div>';
+      $("noticeRoot").classList.remove("hidden");
+      window.clearTimeout(notice.timer);
+      notice.timer = window.setTimeout(function(){ $("noticeRoot").classList.add("hidden"); }, 3600);
+    }
+    function modal(title, body, buttons) {
+      const actionHtml = (buttons || []).map(function(btn,i) {
+        return '<button class="' + (i===0 ? "primary" : "secondary") + '" data-modal-action="' + i + '">' + escapeHtml(btn.label) + '</button>';
+      }).join("");
+      $("modalRoot").innerHTML = '<div class="modal-backdrop" id="modalBackdrop"><div class="modal"><h3>' + escapeHtml(title) + '</h3><p>' + escapeHtml(body) + '</p><div class="modal-actions">' + actionHtml + '</div></div></div>';
+      $("modalRoot").classList.remove("hidden");
+      $("modalRoot").querySelectorAll("[data-modal-action]").forEach(function(button) {
+        button.addEventListener("click", function(){
+          const item = buttons[Number(button.dataset.modalAction)];
+          $("modalRoot").classList.add("hidden");
+          if (item && item.onClick) item.onClick();
+        });
+      });
+      $("modalBackdrop").addEventListener("click", function(event) {
+        if (event.target.id === "modalBackdrop") $("modalRoot").classList.add("hidden");
+      });
+    }
+    function showAuth() {
+      $("authScreen").classList.remove("hidden");
+      $("appScreen").classList.add("hidden");
+    }
+    function showApp() {
+      $("authScreen").classList.add("hidden");
+      $("appScreen").classList.remove("hidden");
+      renderTab();
+    }
+    function displayName() {
+      return state.profile && state.profile.display_name ||
+        state.user && (state.user.user_metadata.display_name || state.user.user_metadata.name) ||
+        "Пользователь";
+    }
+    function initial() { return displayName().slice(0,1).toUpperCase() || "V"; }
+
+    async function signInTelegram() {
+      if (!tg || !tg.initData) {
+        modal(
+          "Войдите через Telegram",
+          "Чтобы создать аккаунт автоматически, откройте бота VEXA в Telegram и запустите Mini App. Через обычный сайт Telegram-авторизация не выполняется.",
+          [{label:"Понятно"}]
+        );
+        return;
+      }
+      if (!supabase) {
+        notice("Не настроено подключение к Supabase.");
+        return;
+      }
+      const button = $("telegramLogin");
+      if (button) { button.disabled = true; button.textContent = "Подключаем Telegram…"; }
+      try {
+        const response = await supabase.functions.invoke("telegram-auth", {
+          body: { init_data: tg.initData }
+        });
+        if (response.error) throw response.error;
+        const payload = response.data || {};
+        if (!payload.ok || !payload.token_hash) throw new Error(payload.error || "Не удалось войти через Telegram.");
+        const verified = await supabase.auth.verifyOtp({
+          token_hash: payload.token_hash,
+          type: "magiclink"
+        });
+        if (verified.error) throw verified.error;
+        state.session = verified.data.session;
+        state.user = verified.data.user;
+        await loadUserData();
+        showApp();
+      } catch (error) {
+        console.error("[VEXA Telegram auth]", error);
+        const message = error && error.message ? error.message : "Ошибка входа через Telegram.";
+        notice(message);
+        if (button) { button.disabled = false; button.innerHTML = '<svg class="tg-icon" viewBox="0 0 24 24" fill="none"><path fill="currentColor" d="M21.8 4.2 18.5 20c-.25 1.1-.9 1.35-1.85.84l-5.1-3.75-2.46 2.37c-.27.27-.5.5-1.02.5l.36-5.2 9.47-8.55c.42-.37-.1-.58-.65-.21L5.55 13.13.55 11.57c-1.08-.34-1.1-1.08.23-1.58L20.3 2.48c.9-.33 1.7.22 1.5 1.72Z"/></svg>Продолжить через Telegram'; }
+      }
+    }
+
+    async function loadUserData() {
+      if (!supabase || !state.user) return;
+      const user = state.user;
+      const results = await Promise.all([
+        supabase.from("market_profiles").select("id,handle,display_name,avatar_url,bio").eq("id",user.id).maybeSingle(),
+        supabase.from("market_wallets").select("balance,currency_code").eq("user_id",user.id).maybeSingle(),
+        supabase.from("market_assets").select("id,name,description,image_url,rarity,initial_price").eq("status","published").order("published_at",{ascending:false}).limit(60),
+        supabase.from("market_collections").select("id,name,description,cover_url").eq("status","published").order("created_at",{ascending:false}).limit(40),
+        supabase.from("market_collectibles").select("id,serial_number,minted_at,asset_id").eq("owner_id",user.id).order("minted_at",{ascending:false}).limit(100)
+      ]);
+      state.profile = results[0].data || null;
+      state.wallet = results[1].data || null;
+      state.assets = results[2].data || [];
+      state.collections = results[3].data || [];
+      state.mine = results[4].data || [];
+      if (results[0].error) console.warn("market_profiles",results[0].error);
+      if (results[1].error) console.warn("market_wallets",results[1].error);
+      if (results[2].error) console.warn("market_assets",results[2].error);
+      if (results[3].error) console.warn("market_collections",results[3].error);
+      if (results[4].error) console.warn("market_collectibles",results[4].error);
+      $("headerAvatar").innerHTML = state.profile && state.profile.avatar_url
+        ? '<img class="avatar" src="' + escapeHtml(state.profile.avatar_url) + '" alt="">'
+        : escapeHtml(initial());
+    }
+
+    function priceText(value, currency) {
+      if (value == null) return "Цена не указана";
+      return Number(value).toLocaleString("ru-RU") + " " + escapeHtml(currency || "DEMO");
+    }
+    function artHtml(item) {
+      if (item.image_url) return '<div class="gift-art"><img src="' + escapeHtml(item.image_url) + '" alt="' + escapeHtml(item.name) + '" loading="lazy"></div>';
+      return '<div class="gift-art"><span class="gift-emoji">🎁</span></div>';
+    }
+    function emptyState(icon,title,text) {
+      return '<div class="empty"><div class="empty-icon">' + icon + '</div><h3>' + escapeHtml(title) + '</h3><p>' + escapeHtml(text) + '</p></div>';
+    }
+    function giftCard(item) {
+      return '<button type="button" class="gift-card" data-gift="' + escapeHtml(item.id) + '">' +
+        artHtml(item) +
+        '<div class="gift-info"><div class="gift-name">' + escapeHtml(item.name) + '</div>' +
+        '<div class="gift-rarity">' + escapeHtml(item.rarity || "Коллекционный подарок") + '</div>' +
+        '<div class="gift-price">' + priceText(item.initial_price, state.wallet && state.wallet.currency_code) + '</div></div></button>';
+    }
+    function renderGifts() {
+      let html = '<h1 class="page-title">Подарки</h1><p class="page-sub">Коллекционные NFT VEXA</p>' +
+        '<div class="tabs"><button class="tab ' + (state.filter==="gifts"?"active":"") + '" data-filter="gifts">Все подарки</button>' +
+        '<button class="tab ' + (state.filter==="collections"?"active":"") + '" data-filter="collections">Коллекции</button></div>';
+      if (state.filter === "collections") {
+        if (!state.collections.length) return html + emptyState("🗂️","Коллекций пока нет","Здесь появятся опубликованные коллекции подарков VEXA.");
+        html += '<div class="list">' + state.collections.map(function(item){
+          return '<div class="collection-row"><div class="collection-cover">' +
+            (item.cover_url ? '<img src="' + escapeHtml(item.cover_url) + '" alt="">' : '🎁') +
+            '</div><div><div class="collection-name">' + escapeHtml(item.name) + '</div><div class="collection-description">' + escapeHtml(item.description || "Коллекция VEXA") + '</div></div></div>';
+        }).join("") + '</div>';
+        return html;
+      }
+      if (!state.assets.length) return html + emptyState("🎁","Подарков пока нет","Новые NFT-подарки появятся здесь после публикации первой коллекции.");
+      return html + '<div class="gift-grid">' + state.assets.map(giftCard).join("") + '</div>';
+    }
+    function renderMine() {
+      let html = '<h1 class="page-title">Мои подарки</h1><p class="page-sub">Твоя NFT-коллекция</p>';
+      if (!state.mine.length) return html + emptyState("🧸","Здесь пока пусто","Купленные и полученные подарки будут отображаться здесь.");
+      const byId = new Map(state.assets.map(function(asset){ return [asset.id,asset]; }));
+      const cards = state.mine.map(function(item){
+        const asset = byId.get(item.asset_id) || {};
+        return giftCard({id:item.id,name:asset.name || "NFT-подарок",description:asset.description,image_url:asset.image_url,rarity:asset.rarity,initial_price:asset.initial_price});
+      }).join("");
+      return html + '<div class="gift-grid">' + cards + '</div>';
+    }
+    function renderProfile() {
+      const p = state.profile || {};
+      const meta = state.user && state.user.app_metadata || {};
+      const tgId = meta.telegram_id || "—";
+      const photo = p.avatar_url || state.user && state.user.user_metadata.avatar_url;
+      const avatar = photo ? '<img class="profile-avatar" src="' + escapeHtml(photo) + '" alt="">' : '<div class="profile-avatar">' + escapeHtml(initial()) + '</div>';
+      return '<h1 class="page-title">Профиль</h1><p class="page-sub">Твой аккаунт VEXA</p>' +
+        '<div class="profile-card"><div class="profile-main">' + avatar + '<div><div class="profile-name">' + escapeHtml(displayName()) + '</div>' +
+        '<div class="profile-handle">' + (p.handle ? "@" + escapeHtml(p.handle) : "Пользователь VEXA") + '</div></div></div>' +
+        '<div class="profile-id">Telegram ID: ' + escapeHtml(tgId) + '</div>' +
+        '<div class="profile-id">Баланс: ' + priceText(state.wallet && state.wallet.balance || 0,state.wallet && state.wallet.currency_code) + '</div>' +
+        '<button id="logout" class="logout" type="button">Выйти из аккаунта</button></div>';
+    }
+    function renderTab() {
+      const content = $("pageContent");
+      if (!content) return;
+      if (state.tab === "mine") content.innerHTML = renderMine();
+      else if (state.tab === "profile") content.innerHTML = renderProfile();
+      else content.innerHTML = renderGifts();
+      document.querySelectorAll(".nav-button").forEach(function(button){
+        button.classList.toggle("active",button.dataset.tab===state.tab);
+      });
+      if (state.tab === "profile") {
+        $("logout").addEventListener("click", async function(){
+          await supabase.auth.signOut();
+          state.session=null;state.user=null;state.profile=null;state.wallet=null;
+          showAuth();
+        });
+      }
+      content.querySelectorAll("[data-filter]").forEach(function(button){
+        button.addEventListener("click",function(){state.filter=button.dataset.filter;renderTab();});
+      });
+      content.querySelectorAll("[data-gift]").forEach(function(button){
+        button.addEventListener("click",function(){
+          const item=state.assets.find(function(x){return x.id===button.dataset.gift;});
+          if(!item) return;
+          modal(item.name,item.description || "Коллекционный NFT-подарок VEXA.",[{label:"Закрыть"}]);
+        });
+      });
+    }
+
+    async function start() {
+      if (tg) {
+        try { tg.ready(); tg.expand(); } catch (_) {}
+      }
+      if (!supabase) {
+        $("authHint").textContent = "Не удалось подключить VEXA к Supabase. Проверь config.js.";
+        showAuth();
+        return;
+      }
+      try {
+        const current = await supabase.auth.getSession();
+        if (current.data && current.data.session) {
+          state.session = current.data.session;
+          state.user = current.data.session.user;
+          await loadUserData();
+          showApp();
+          return;
+        }
+        if (tg && tg.initData) {
+          await signInTelegram();
+        } else {
+          showAuth();
+        }
+      } catch (error) {
+        console.error("[VEXA startup]",error);
+        showAuth();
+      }
+    }
+
+    $("telegramLogin").addEventListener("click",signInTelegram);
+    $("emailToggle").addEventListener("click",function(){
+      $("emailForm").classList.toggle("hidden");
+      if (!$("emailForm").classList.contains("hidden")) $("emailInput").focus();
+    });
+    $("emailForm").addEventListener("submit",async function(event){
+      event.preventDefault();
+      const email=$("emailInput").value.trim();
+      if(!email) return;
+      const button=$("emailForm").querySelector("button");
+      button.disabled=true;button.textContent="Отправляем…";
+      try {
+        const result=await supabase.auth.signInWithOtp({
+          email:email,
+          options:{emailRedirectTo:window.location.origin+window.location.pathname}
+        });
+        if(result.error) throw result.error;
+        notice("Ссылка для входа отправлена на почту.");
+        $("authHint").textContent="Открой письмо от VEXA и перейди по ссылке для входа.";
+      } catch(error) {
+        notice(error && error.message ? error.message : "Не удалось отправить письмо.");
+      } finally {
+        button.disabled=false;button.textContent="Получить ссылку для входа";
+      }
+    });
+    document.querySelectorAll(".nav-button").forEach(function(button){
+      button.addEventListener("click",function(){state.tab=button.dataset.tab;renderTab();});
+    });
+    $("headerAvatar").addEventListener("click",function(){state.tab="profile";renderTab();});
+    start();
+  </script>
+</body>
+</html>
