@@ -68,6 +68,8 @@ Render reads OWNER_ID (or the temporary legacy alias BOT_OWNER_ID) and compares 
 
 Render writes the resulting role into Auth app_metadata.vexa_role using the server-side service key. The user cannot update app_metadata from a normal client session. A database migration extends private.market_is_admin so OWNER is recognized by the same SQL authorization check used by the marketplace admin APIs. Existing private.market_admins membership continues to grant ADMIN. All other accounts resolve to USER.
 
+ADMIN can view platform statistics, search users, inspect user cards, apply limited restrictions and change catalog publication status. OWNER-only actions include creating collections/gift types/NFT variants, minting collectibles, adjusting balances, changing trading settings, and applying or lifting full-access restrictions. These boundaries are enforced by the market-api Edge Function through a separate market_owner_is_authorized database check; hiding a button in the Mini App is not the security control.
+
 After changing OWNER_ID, restart/redeploy Render and sign in again through Telegram. The client refreshes its Supabase session after Render assigns the trusted role. /id in the bot displays the Telegram account ID to compare locally with the Render environment setting; do not post the ID or secrets publicly.
 
 ## Webhook registration
