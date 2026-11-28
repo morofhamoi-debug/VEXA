@@ -192,10 +192,13 @@
       const r = state.reward || {};
       const isClaimed = r.claimed === true;
       const isSubscribed = r.subscribed === true;
-      const status = isClaimed ? "Бонус уже получен" : isSubscribed ? "Подписка подтверждена" : "Подпишись на канал и проверь подписку";
-      const note = isClaimed
-        ? "Награда уже зачислена на внутренний баланс."
-        : "Подпишись на @khamoi. После проверки начислим 100 внутренних единиц DEMO один раз.";
+      const hasError = r.error === true;
+      const status = hasError ? "Не удалось проверить подписку" : isClaimed ? "Бонус уже получен" : isSubscribed ? "Подписка подтверждена" : "Подпишись на канал и проверь подписку";
+      const note = hasError
+        ? (r.errorMessage || "Проверь подключение и повтори попытку.")
+        : isClaimed
+          ? "Награда уже зачислена на внутренний баланс."
+          : "Подпишись на @khamoi. После проверки начислим 100 внутренних единиц DEMO один раз.";
       root.innerHTML =
         '<section class="reward-card" aria-label="Бонус за подписку">' +
           '<div class="reward-copy"><h3 class="reward-title">🎁 100 за подписку</h3>' +
@@ -203,7 +206,7 @@
           '<div class="reward-state">' + escapeHtml(status) + '</div></div>' +
           '<div class="reward-actions">' +
             (isClaimed ? '<button class="reward-button" type="button" disabled>Получено ✓</button>' :
-              '<button class="reward-button" id="claimChannelReward" type="button">' + (isSubscribed ? "Забрать 100" : "Проверить подписку") + '</button>') +
+              '<button class="reward-button" id="claimChannelReward" type="button">' + (hasError ? "Повторить проверку" : isSubscribed ? "Забрать 100" : "Проверить подписку") + '</button>') +
             '<button class="reward-button secondary" id="joinKhamoiChannel" type="button">Подписаться</button>' +
           '</div></section>';
 
@@ -235,7 +238,8 @@
           }
         } catch (error) {
           console.error("[Khamoi reward]", error);
-          notice(error && error.message ? error.message : "Ошибка проверки подписки.");
+          state.reward = { error: true, errorMessage: error && error.message ? error.message : "Ошибка проверки подписки." };
+          notice(state.reward.errorMessage);
         } finally {
           renderRewardCard();
         }
@@ -256,7 +260,7 @@
         state.reward = response.data || null;
       } catch (error) {
         console.warn("[Khamoi reward status]", error);
-        state.reward = { error: true };
+        state.reward = { error: true, errorMessage: error && error.message ? error.message : "Не удалось получить статус подписки." };
       }
       renderRewardCard();
     }
