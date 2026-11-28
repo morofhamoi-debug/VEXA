@@ -157,7 +157,7 @@
       ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
       : null;
     const $ = (id) => document.getElementById(id);
-    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,role:"USER",roleInfo:null,roleError:null,dataError:null,tab:"gifts",filter:"gifts" };
+    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,role:"USER",roleInfo:null,roleError:null,dataError:null,webTelegramLogin:null,tab:"gifts",filter:"gifts" };
 
     function escapeHtml(value) {
       return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch) {
@@ -373,54 +373,85 @@
       openRequestedNft();
     }
 
-    async function mountTelegramWidget() {
+    async function prepareWebTelegramLogin() {
       const root = $("telegramWidgetRoot");
-      if (!root) throw new Error("Не найден контейнер входа через Telegram.");
-      root.classList.remove("hidden");
-      if (root.dataset.loaded === "true") return;
-      root.textContent = "Подготавливаем безопасный вход через Telegram…";
-      const response = await fetch("/api/config", { cache: "no-store" });
-      const config = await response.json().catch(() => ({}));
-      if (!response.ok || !config.telegram_bot_username) {
-        root.textContent = "Вход через Telegram на сайте пока не настроен. Добавь TELEGRAM_BOT_USERNAME в Render и проверь домен бота в BotFather.";
-        throw new Error("Не настроен официальный Telegram Login Widget.");
+      if (root) { root.classList.remove("hidden"); root.textContent = "Подготавливаем защищённый вход через Telegram…"; }
+      const [configResponse, nonceResponse] = await Promise.all([
+        fetch("/api/config", { cache: "no-store" }),
+        fetch("/api/auth/telegram/nonce", { method: "POST", cache: "no-store" })
+      ]);
+      const config = await configResponse.json().catch(() => ({}));
+      const nonceData = await nonceResponse.json().catch(() => ({}));
+      if (!configResponse.ok || !/^\\d+$/.test(String(config.telegram_login_client_id || ""))) {
+        throw new Error("Не настроен TELEGRAM_LOGIN_CLIENT_ID в Render.");
       }
-      root.textContent = "";
-      const script = document.createElement("script");
-      script.async = true;
-      script.src = "https://telegram.org/js/telegram-widget.js?22";
-      script.setAttribute("data-telegram-login", String(config.telegram_bot_username).replace(/^@/, ""));
-      script.setAttribute("data-size", "large");
-      script.setAttribute("data-userpic", "false");
-      script.setAttribute("data-onauth", "onVexaTelegramAuth(user)");
-      script.onerror = function() {
-        root.dataset.loaded = "";
-        root.textContent = "Не удалось загрузить виджет Telegram. Проверь подключение и повтори попытку.";
+      if (!nonceResponse.ok || !nonceData.ok || typeof nonceData.nonce !== "string") {
+        throw new Error(nonceData.error || "Не удалось подготовить безопасную сессию Telegram.");
+      }
+
+      if (!window.Telegram || !window.Telegram.Login || typeof window.Telegram.Login.auth !== "function") {
+        await new Promise(function(resolve, reject) {
+          const script = document.createElement("script");
+          script.async = true;
+          script.src = "https://oauth.telegram.org/js/telegram-login.js?3";
+          script.onload = resolve;
+          script.onerror = function(){ reject(new Error("Не удалось загрузить Telegram Login SDK.")); };
+          document.head.appendChild(script);
+        });
+      }
+      if (!window.Telegram || !window.Telegram.Login || typeof window.Telegram.Login.auth !== "function") {
+        throw new Error("Telegram Login SDK не инициализировался.");
+      }
+      state.webTelegramLogin = {
+        clientId: Number(config.telegram_login_client_id),
+        nonce: nonceData.nonce
       };
-      root.dataset.loaded = "true";
-      root.appendChild(script);
+      if (root) root.textContent = "Защищённый вход подготовлен. Нажми кнопку выше и подтверди вход в Telegram.";
     }
 
-    window.onVexaTelegramAuth = async function(telegramUser) {
-      const button = $("telegramLogin");
-      try {
-        if (!supabase) throw new Error("Не настроено подключение к Supabase.");
-        if (!telegramUser || typeof telegramUser !== "object") throw new Error("Telegram не вернул данные входа.");
-        if (button) { button.disabled = true; button.textContent = "Проверяем Telegram…"; }
-        const response = await fetch("/api/auth/telegram-widget", {
-          method: "POST",
-          headers: { "content-type": "application/json", "accept": "application/json" },
-          body: JSON.stringify({ widget_data: telegramUser })
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || "Не удалось выполнить вход через Telegram.");
-        await finishTelegramSignIn(payload);
-      } catch (error) {
-        console.error("[VEXA Telegram Login Widget]", error);
-        notice(error && error.message ? error.message : "Ошибка входа через Telegram.");
-        if (button) { button.disabled = false; button.textContent = "Продолжить через Telegram"; }
+    async function runWebTelegramLogin() {
+      const login = state.webTelegramLogin;
+      if (!login || !window.Telegram || !window.Telegram.Login || typeof window.Telegram.Login.auth !== "function") {
+        await prepareWebTelegramLogin();
+        notice("Нажми «Продолжить через Telegram» ещё раз.");
+        return;
       }
-    };
+      state.webTelegramLogin = null;
+      const button = $("telegramLogin");
+      if (button) { button.disabled = true; button.textContent = "Ожидаем подтверждение Telegram…"; }
+      try {
+        // This call is made synchronously in the user's click event so the SDK can open its popup.
+        window.Telegram.Login.auth({
+          client_id: login.clientId,
+          scope: ["profile"],
+          lang: "ru",
+          nonce: login.nonce
+        }, async function(result) {
+          try {
+            if (!result || result.error) throw new Error(result && result.error ? result.error : "Telegram login was cancelled");
+            if (typeof result.id_token !== "string" || !result.id_token) throw new Error("Telegram не вернул подписанный ID token.");
+            const response = await fetch("/api/auth/telegram-oidc", {
+              method: "POST",
+              headers: { "content-type": "application/json", "accept": "application/json" },
+              body: JSON.stringify({ id_token: result.id_token, nonce: login.nonce })
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(payload.error || "Не удалось проверить Telegram ID token.");
+            await finishTelegramSignIn(payload);
+          } catch (error) {
+            console.error("[VEXA Telegram OIDC]", error);
+            notice(error && error.message ? error.message : "Ошибка входа через Telegram.");
+            if (button) { button.disabled = false; button.textContent = "Продолжить через Telegram"; }
+            void prepareWebTelegramLogin().catch(function(refreshError) {
+              console.warn("[VEXA Telegram nonce refresh]", refreshError);
+            });
+          }
+        });
+      } catch (error) {
+        if (button) { button.disabled = false; button.textContent = "Продолжить через Telegram"; }
+        throw error;
+      }
+    }
 
     async function signInTelegram() {
       if (!supabase) {
@@ -429,9 +460,10 @@
       }
       if (!tg || !tg.initData) {
         try {
-          await mountTelegramWidget();
+          await runWebTelegramLogin();
         } catch (error) {
-          console.warn("[VEXA Telegram widget setup]", error);
+          console.warn("[VEXA Telegram OIDC setup]", error);
+          notice(error && error.message ? error.message : "Не удалось подготовить вход через Telegram.");
         }
         return;
       }
