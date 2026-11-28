@@ -23,15 +23,15 @@ for (const path of files) {
   }
 
   if (path.endsWith(".html")) {
-    const scriptTag = /<script\\b([^>]*)>([\\s\\S]*?)<\\/script\\s*>/gi;
+    const scriptTag = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
     let match;
     let inlineIndex = 0;
     while ((match = scriptTag.exec(source))) {
       const attributes = match[1] || "";
       const code = match[2] || "";
-      if (/\\bsrc\\s*=/.test(attributes) || !code.trim()) continue;
-      const type = (attributes.match(/\\btype\\s*=\\s*["']([^"']+)["']/i) || [])[1] || "text/javascript";
-      if (!/^(text|application)\\/(javascript|ecmascript)$|^module$/i.test(type)) continue;
+      if (/\bsrc\s*=/.test(attributes) || !code.trim()) continue;
+      const type = (attributes.match(/\btype\s*=\s*["']([^"']+)["']/i) || [])[1] || "text/javascript";
+      if (!/^(text|application)\/(javascript|ecmascript)$|^module$/i.test(type)) continue;
       inlineIndex += 1;
       try {
         new Script(code, { filename: path + ":inline-" + inlineIndex });
