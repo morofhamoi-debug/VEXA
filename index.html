@@ -382,7 +382,7 @@
       ]);
       const config = await configResponse.json().catch(() => ({}));
       const nonceData = await nonceResponse.json().catch(() => ({}));
-      if (!configResponse.ok || !/^\\d+$/.test(String(config.telegram_login_client_id || ""))) {
+      if (!configResponse.ok || !/^\d+$/.test(String(config.telegram_login_client_id || ""))) {
         throw new Error("Не настроен TELEGRAM_LOGIN_CLIENT_ID в Render.");
       }
       if (!nonceResponse.ok || !nonceData.ok || typeof nonceData.nonce !== "string") {
