@@ -115,7 +115,7 @@ async function proxyEdgeFunction(slug: string, body: unknown, accessToken?: stri
 }
 
 async function handleTelegramNonce() {
-  if (!/^\\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID)) {
+  if (!/^\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID)) {
     return json({ error: "Telegram Login Client ID is not configured on Render" }, 503);
   }
   try {
