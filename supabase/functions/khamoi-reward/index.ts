@@ -104,17 +104,13 @@ Deno.serve(async (req: Request) => {
     const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
     if (!supabaseUrl || !serviceKey || !botToken) throw new Error("Server secrets are not configured: check TELEGRAM_BOT_TOKEN and Supabase service key");
 
-    const authorization = req.headers.get("authorization") || "";
-    const jwt = authorization.replace(/^Bearer\s+/i, "");
-    if (!jwt) return json({ error: "Authentication required" }, 401);
-
+    // Telegram initData is the authentication credential for this endpoint.
+    // The Edge Function gateway JWT check is disabled; Telegram's HMAC signature,
+    // auth_date freshness and the server-side Telegram-to-account mapping are
+    // validated below before any account data or reward is accessed.
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-
-    const { data: authData, error: authError } = await admin.auth.getUser(jwt);
-    if (authError || !authData.user) return json({ error: "Invalid session" }, 401);
-    const authUserId = authData.user.id;
 
     const body = await req.json().catch(() => ({}));
     const action = body?.action === "claim" ? "claim" : "status";
@@ -126,7 +122,8 @@ Deno.serve(async (req: Request) => {
       .eq("telegram_id", telegram.id)
       .maybeSingle();
     if (linkedError) throw linkedError;
-    if (!linked || linked.user_id !== authUserId) return json({ error: "Telegram account does not match this session" }, 403);
+    if (!linked?.user_id) return json({ error: "Telegram account is not linked. Reopen the Mini App from its Telegram bot." }, 403);
+    const authUserId = linked.user_id;
 
     const membership = await getMembership(botToken, telegram.id);
     const { data: previousClaim, error: claimLookupError } = await admin
@@ -164,8 +161,7 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     console.error("[khamoi-reward]", error);
     const message = error instanceof Error ? error.message : "Request failed";
-    const status = /Authentication required|Invalid session/.test(message) ? 401 :
-      /signature|Telegram session|Telegram data|Telegram user/.test(message) ? 401 : 400;
+    const status = /signature|Telegram session|Telegram data|Telegram user/.test(message) ? 401 : 400;
     return json({ error: message }, status);
   }
 });
