@@ -1374,38 +1374,20 @@ Views['/order'] = async function(params) {
   </main>`;
 };
 
-/* ===== ADMIN (без кнопок «+Добавить») ===== */
-Views['/admin'] = async function(params) {
-  const section = params.section || 'products';
-  const [products, categories, points] = await Promise.all([
-    API.listProducts({ limit: 200, onlyPublished: false }),
-    API.listCategories(),
-    API.listPickupPoints()
-  ]);
-  const orders = await API.listOrders();
+/* ===== LEGACY ADMIN — DISABLED UNTIL SERVER AUTHORIZATION EXISTS ===== */
+Views['/admin'] = async function() {
   return `
-  <main class="container" role="main">
-    <div class="admin-grid">
-      <nav class="admin-nav" aria-label="Разделы админки">
-        <a class="${section==='products'?'on':''}" href="#/admin?section=products">Товары</a>
-        <a class="${section==='categories'?'on':''}" href="#/admin?section=categories">Категории</a>
-        <a class="${section==='pickup'?'on':''}" href="#/admin?section=pickup">Пункты выдачи</a>
-        <a class="${section==='orders'?'on':''}" href="#/admin?section=orders">Заказы</a>
-      </nav>
-      <section>
+    <main class="container" role="main">
+      <section class="card" style="padding:22px;margin-top:24px;border-radius:var(--wb-r)">
+        <h1 style="margin:0 0 10px;font-size:22px;font-weight:900">Администрирование</h1>
         <div class="warn-banner">
           ${IC.warn}
-          <div><strong>Важно.</strong> В production-режиме панель администратора должна быть защищена серверной авторизацией с проверкой роли.</div>
+          <div><strong>Панель временно недоступна.</strong> Этот старый раздел работает с локальным хранилищем браузера и не имеет серверной проверки роли. Административные действия здесь отключены, чтобы не создавать ложное ощущение защищённой панели.</div>
         </div>
-        <div id="adminContent">
-          ${renderAdminSection(section, { products, categories, points, orders })}
-        </div>
+        <a class="btn" href="#/">Вернуться на главную</a>
       </section>
-    </div>
-  </main>`;
+    </main>`;
 };
-
-function renderAdminSection(section, { products, categories, points, orders }) {
   if (section === 'products') {
     return `
     <h1 style="margin:0 0 14px;font-size:22px;letter-spacing:-.02em;font-weight:900">Товары</h1>
