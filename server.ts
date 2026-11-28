@@ -50,7 +50,7 @@ async function serveStatic(pathname: string, method: string) {
   let decodedPath: string;
   try { decodedPath = decodeURIComponent(pathname); } catch { return json({ error: "Invalid URL path" }, 400); }
   if (decodedPath.includes(String.fromCharCode(0)) || decodedPath.includes("\\")) return json({ error: "Invalid URL path" }, 400);
-  const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\\/+/, "");
+  const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
   const targetPath = resolve(ROOT_DIR, relativePath);
   if (targetPath !== ROOT_DIR && !targetPath.startsWith(ROOT_DIR + sep)) return json({ error: "Forbidden" }, 403);
   const contentType = STATIC_TYPES[extname(targetPath).toLowerCase()];
@@ -73,7 +73,7 @@ async function serveStatic(pathname: string, method: string) {
 }
 
 async function getAuthenticatedUser(req: Request) {
-  const match = /^Bearer\\s+([^\\s]+)$/i.exec(req.headers.get("authorization") || "");
+  const match = /^Bearer\s+([^\s]+)$/i.exec(req.headers.get("authorization") || "");
   if (!match) return { user: null, response: json({ error: "Authentication required" }, 401, { "cache-control": "no-store" }) };
   const client = getAdminClient();
   const { data, error } = await client.auth.getUser(match[1]);
