@@ -230,12 +230,14 @@
 
       const join = $("joinKhamoiChannel");
       if (join) join.addEventListener("click", function() {
+        haptic();
         if (tg && typeof tg.openTelegramLink === "function") tg.openTelegramLink("https://t.me/khamoi");
         else window.open("https://t.me/khamoi", "_blank", "noopener");
       });
 
       const claim = $("claimChannelReward");
       if (claim) claim.addEventListener("click", async function() {
+        haptic();
         claim.disabled = true;
         claim.textContent = "Проверяем…";
         try {
@@ -588,6 +590,7 @@
         if (current.data && current.data.session) {
           state.session = current.data.session;
           state.user = current.data.session.user;
+          await syncRoleWithRender();
           await loadUserData();
           await refreshRewardStatus();
           showApp();
@@ -631,9 +634,9 @@
       }
     });
     document.querySelectorAll(".nav-button").forEach(function(button){
-      button.addEventListener("click",function(){state.tab=button.dataset.tab;renderTab();});
+      button.addEventListener("click",function(){haptic();state.tab=button.dataset.tab;renderTab();});
     });
-    $("headerAvatar").addEventListener("click",function(){state.tab="profile";renderTab();});
+    $("headerAvatar").addEventListener("click",function(){haptic();state.tab="profile";renderTab();});
     start();
   </script>
 </body>
