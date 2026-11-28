@@ -50,13 +50,14 @@ for (const path of files) {
   }
 }
 
-const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSource, roleSource] = await Promise.all([
+const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSource, roleSource, botSource] = await Promise.all([
   readFile(new URL("../index.html", import.meta.url), "utf8"),
   readFile(new URL("../server.ts", import.meta.url), "utf8"),
   readFile(new URL("../supabase/functions/telegram-auth/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../supabase/functions/market-api/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../config.js", import.meta.url), "utf8"),
   readFile(new URL("../lib/roles.mjs", import.meta.url), "utf8"),
+  readFile(new URL("../supabase/functions/khamoi-bot/index.ts", import.meta.url), "utf8"),
 ]);
 
 const invariants = [
@@ -76,6 +77,10 @@ const invariants = [
   [/asset:market_assets\(/, renderSource, "Owned NFT bootstrap must include canonical asset metadata"],
   [/verifiedTelegramId === configuredOwnerId/, roleSource, "OWNER must be resolved from the verified Telegram ID"],
   [/ownerIdConfigured === true/, roleSource, "OWNER resolution must fail closed when Render OWNER_ID is not configured"],
+  [/const BOT_OWNER_ID_CONFIGURED =/, botSource, "Legacy bot owner configuration must use its dedicated BOT_OWNER_ID variable"],
+  [/telegramId === BOT_OWNER_ID/, botSource, "Legacy bot owner comparison must use Telegram user ID"],
+  [!/Deno\.env\.get\("OWNER_ID"\)/, botSource, "Supabase legacy bot must not read Render OWNER_ID"],
+  [!/BOT_BOT_OWNER_ID_CONFIGURED/, botSource, "Legacy bot must not reference an undefined owner configuration variable"],
   [/issuer: "https:\/\/oauth\.telegram\.org"/, telegramAuthSource, "Telegram OIDC issuer must be validated"],
   [/audience: clientId/, telegramAuthSource, "Telegram OIDC audience must be validated"],
   [/payload\.nonce !== nonce/, telegramAuthSource, "Telegram OIDC nonce must be validated"],
