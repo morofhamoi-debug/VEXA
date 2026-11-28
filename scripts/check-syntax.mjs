@@ -90,6 +90,12 @@ const invariants = [
   [/type !== "trading"\) await requireOwner/, marketApiSource, "ADMIN must be limited to lifting trading restrictions"],
   [/market_owner_is_authorized/, marketApiSource, "OWNER must be checked by the database-backed server function"],
   [/market_admin_is_authorized/, marketApiSource, "ADMIN must be checked by the database-backed server function"],
+  [/async function ensureMarketAccountRecords\(/, renderSource, "Every authenticated account must be initialized"],
+  [/await ensureMarketAccountRecords\(auth.user, client\)/, renderSource, "Bootstrap must ensure profile and wallet exist"],
+  [/market_wallets"\)\.upsert\(/, renderSource, "Email login must receive an idempotent wallet"],
+  [/ignoreDuplicates: true/, renderSource, "Account initialization must not overwrite existing data"],
+  [/Здесь пока пусто/, indexSource, "Empty owned NFT state must show the expected message"],
+  [/item\.asset && typeof item\.asset === "object"/, indexSource, "Owned NFT cards must render their canonical asset relation"],
   [/market_profiles|market_wallets|market_assets|market_collectibles/, renderSource, "Render bootstrap must read real VEXA data"],
 ];
 
