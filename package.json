@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "tsx server.ts",
-    "test": "node scripts/check-syntax.mjs && node --experimental-strip-types --check server.ts && node --experimental-strip-types --check supabase/functions/khamoi-bot/index.ts && node --experimental-strip-types --check supabase/functions/khamoi-reward/index.ts && node --experimental-strip-types --check supabase/functions/telegram-auth/index.ts && node --experimental-strip-types --check supabase/functions/market-api/index.ts && node scripts/smoke-render.mjs"
+    "test": "node scripts/check-syntax.mjs && node scripts/test-roles.mjs && node --experimental-strip-types --check server.ts && node --experimental-strip-types --check supabase/functions/khamoi-bot/index.ts && node --experimental-strip-types --check supabase/functions/khamoi-reward/index.ts && node --experimental-strip-types --check supabase/functions/telegram-auth/index.ts && node --experimental-strip-types --check supabase/functions/market-api/index.ts && node scripts/smoke-render.mjs"
   },
   "engines": {
     "node": ">=22"
