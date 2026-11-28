@@ -90,6 +90,11 @@ Keep these in Supabase → Edge Functions → Secrets because the deployed funct
 - TELEGRAM_LOGIN_CLIENT_ID
 - SUPABASE_URL
 - SUPABASE_SERVICE_ROLE_KEY
+- OWNER_ID — same numeric Telegram user ID as Render; BOT_OWNER_ID is accepted as a legacy alias by the Edge bot.
+
+The website Login SDK call uses its supported `profile` option; the SDK returns an OIDC ID token and the underlying OIDC flow includes the required `openid` scope. The server verifies the token signature and claims. Do not add `openid` to the SDK's `scope` array: the JavaScript SDK options list `profile`, `phone` and `write`.
+
+The Telegram Login SDK uses Telegram's registered Allowed URLs; keep the exact Render origin registered in BotFather. The popup flow requires that the page not send `Cross-Origin-Opener-Policy: same-origin`; the Render server currently does not set that restrictive header.
 
 The Telegram login nonce table market_telegram_oidc_nonces has RLS enabled, no client policies, and permissions restricted to service_role.
 
