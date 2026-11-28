@@ -87,6 +87,8 @@
     .admin-stat span{font-size:11px;color:var(--muted)}
     .admin-action{width:100%;border:0;border-radius:13px;padding:13px;background:var(--accent);color:#fff;font-weight:800;margin-top:12px}
     .error-banner{margin:0 0 14px;padding:12px 14px;border:1px solid #f1c6c6;background:#fff4f4;color:#9c3232;border-radius:14px;font-size:12px;line-height:1.45}
+    .telegram-widget-root{display:flex;justify-content:center;align-items:center;min-height:44px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fff}
+    .telegram-widget-root:empty{display:none}
     .bottom-nav{position:fixed;z-index:10;bottom:0;left:0;right:0;background:rgba(255,255,255,.96);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
     .nav-inner{width:min(100%,480px);margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
     .nav-button{display:grid;justify-items:center;gap:4px;padding:6px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:11px;font-weight:650}
@@ -113,6 +115,7 @@
           <svg class="tg-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill="currentColor" d="M21.8 4.2 18.5 20c-.25 1.1-.9 1.35-1.85.84l-5.1-3.75-2.46 2.37c-.27.27-.5.5-1.02.5l.36-5.2 9.47-8.55c.42-.37-.1-.58-.65-.21L5.55 13.13.55 11.57c-1.08-.34-1.1-1.08.23-1.58L20.3 2.48c.9-.33 1.7.22 1.5 1.72Z"/></svg>
           Продолжить через Telegram
         </button>
+        <div id="telegramWidgetRoot" class="telegram-widget-root hidden"></div>
         <button id="emailToggle" class="secondary" type="button">Войти по почте</button>
       </div>
       <form id="emailForm" class="email-box hidden">
