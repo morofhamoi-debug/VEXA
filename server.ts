@@ -956,7 +956,7 @@ const server = createServer(async (incoming, outgoing) => {
 
     const response = await handleRequest(request);
     outgoing.writeHead(response.status, Object.fromEntries(response.headers.entries()));
-    outgoing.end(await response.text());
+    outgoing.end(Buffer.from(await response.arrayBuffer()));
   } catch (error) {
     console.error("[render http]", error);
     if (!outgoing.headersSent) outgoing.writeHead(500, { "content-type": "application/json" });
