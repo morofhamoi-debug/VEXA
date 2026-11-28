@@ -87,6 +87,23 @@
     .admin-stat span{font-size:11px;color:var(--muted)}
     .admin-action{width:100%;border:0;border-radius:13px;padding:13px;background:var(--accent);color:#fff;font-weight:800;margin-top:12px}
     .error-banner{margin:0 0 14px;padding:12px 14px;border:1px solid #f1c6c6;background:#fff4f4;color:#9c3232;border-radius:14px;font-size:12px;line-height:1.45}
+    .admin-nav{display:flex;gap:7px;overflow:auto;padding:2px 0 10px;margin-bottom:12px}
+    .admin-nav button{white-space:nowrap;flex:0 0 auto;border:1px solid var(--line);border-radius:999px;background:#fff;padding:9px 13px;color:var(--text);font-size:12px;font-weight:800}
+    .admin-nav button.active{background:var(--accent);border-color:var(--accent);color:#fff}
+    .admin-card{margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px}
+    .admin-list{display:grid;gap:9px;margin-top:12px}
+    .admin-row{display:flex;gap:10px;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:13px;padding:11px;min-width:0}
+    .admin-row-main{min-width:0;flex:1}
+    .admin-row-title{font-size:13px;font-weight:800;overflow-wrap:anywhere}
+    .admin-row-sub{font-size:11px;color:var(--muted);overflow-wrap:anywhere;margin-top:3px}
+    .admin-row-actions{display:flex;gap:6px;flex-wrap:wrap}
+    .admin-mini{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;font-size:11px;font-weight:800}
+    .admin-field{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff;color:var(--text);font:inherit;margin:5px 0 10px}
+    .admin-form{display:grid;gap:6px;margin-top:10px}
+    .admin-form label{font-size:11px;color:var(--muted);font-weight:700}
+    .admin-primary{border:0;border-radius:12px;padding:12px;background:var(--accent);color:#fff;font-weight:800}
+    .admin-muted{font-size:11px;color:var(--muted);line-height:1.45}
+    .admin-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px;line-height:1.5;background:#f7f8fb;border-radius:12px;padding:12px;max-height:300px;overflow:auto}
     .telegram-widget-root{display:flex;justify-content:center;align-items:center;min-height:44px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fff}
     .telegram-widget-root:empty{display:none}
     .bottom-nav{position:fixed;z-index:10;bottom:0;left:0;right:0;background:rgba(255,255,255,.96);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
@@ -157,7 +174,7 @@
       ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
       : null;
     const $ = (id) => document.getElementById(id);
-    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,role:"USER",roleInfo:null,roleError:null,dataError:null,webTelegramLogin:null,tab:"gifts",filter:"gifts" };
+    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,role:"USER",roleInfo:null,roleError:null,dataError:null,webTelegramLogin:null,adminSection:"overview",adminSearch:"",tab:"gifts",filter:"gifts" };
 
     function escapeHtml(value) {
       return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch) {
@@ -583,44 +600,204 @@
         '<button id="logout" class="logout" type="button">Выйти из аккаунта</button></div>';
     }
 
+    async function adminRequest(action, fields) {
+      if (!state.session || !state.session.access_token) throw new Error("Сессия истекла. Войди снова.");
+      if (state.role !== "OWNER" && state.role !== "ADMIN") throw new Error("Недостаточно прав для административного действия.");
+      const response = await fetch("/api/market", {
+        method: "POST",
+        headers: { "content-type": "application/json", "authorization": "Bearer " + state.session.access_token },
+        body: JSON.stringify(Object.assign({ action: action }, fields || {}))
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || !payload.ok) throw new Error(payload.error || "Административный запрос завершился ошибкой.");
+      return payload.data;
+    }
+
+    function adminNavButton(section,label) {
+      return '<button type="button" class="' + (state.adminSection===section ? "active" : "") + '" data-admin-section="' + section + '">' + label + '</button>';
+    }
+
     function renderAdminPanel() {
       if (state.role !== "OWNER" && state.role !== "ADMIN") {
         return emptyState("🔒","Нет доступа","Эта панель доступна только ролям OWNER и ADMIN.");
       }
-      return '<h1 class="page-title">Администрирование</h1><p class="page-sub">Панель VEXA · ' + escapeHtml(state.role) + '</p>' +
-        '<div class="admin-card"><strong>Сводка платформы</strong><div id="adminStats" class="loading" style="min-height:80px">Загружаем статистику…</div>' +
-        '<button id="adminBack" class="logout" type="button">Вернуться в профиль</button></div>';
+      return '<h1 class="page-title">' + (state.role==="OWNER" ? "Панель владельца" : "Панель администратора") + '</h1>' +
+        '<p class="page-sub">VEXA · серверная проверка прав · ' + escapeHtml(state.role) + '</p>' +
+        '<div class="admin-nav">' +
+          adminNavButton("overview","Обзор") +
+          adminNavButton("users","Пользователи") +
+          adminNavButton("catalog","Каталог") +
+          adminNavButton("settings","Торговля") +
+          adminNavButton("audit","Журнал") +
+        '</div><div id="adminPanelContent" class="loading" style="min-height:110px">Загрузка панели…</div>' +
+        '<button id="adminBack" class="logout" type="button">Вернуться в профиль</button>';
     }
 
-    async function loadAdminOverview() {
-      const target = $("adminStats");
+    function adminEmpty(message) {
+      return '<div class="admin-card admin-muted">' + escapeHtml(message) + '</div>';
+    }
+
+    async function loadAdminSection() {
+      const target = $("adminPanelContent");
       if (!target || (state.role !== "OWNER" && state.role !== "ADMIN")) return;
+      target.className = "loading";
+      target.textContent = "Загружаем данные…";
       try {
-        const response = await fetch("/api/market", {
-          method: "POST",
-          headers: { "content-type": "application/json", "authorization": "Bearer " + state.session.access_token },
-          body: JSON.stringify({ action: "admin_overview" })
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok || !payload.ok) throw new Error(payload.error || "Не удалось получить статистику");
-        const data = payload.data || {};
-        const rows = [
-          ["users","Пользователи"],["collections","Коллекции"],["gift_types","Типы подарков"],
-          ["variants","Варианты NFT"],["collectibles","NFT у пользователей"],["trades","Сделки"],
-          ["open_orders","Открытые ордера"]
-        ];
-        target.className = "admin-stats";
-        target.innerHTML = rows.map(function(row) {
-          const value = Number(data[row[0]] || 0);
-          return '<div class="admin-stat"><strong>' + escapeHtml(value.toLocaleString("ru-RU")) + '</strong><span>' + escapeHtml(row[1]) + '</span></div>';
-        }).join("");
+        if (state.adminSection === "overview") {
+          const data = await adminRequest("admin_overview");
+          const rows = [
+            ["users","Пользователи"],["collections","Коллекции"],["gift_types","Типы подарков"],
+            ["variants","Варианты NFT"],["collectibles","NFT у пользователей"],["trades","Сделки"],
+            ["open_orders","Открытые ордера"],["trade_volume","Оборот, DEMO"],["fees","Комиссии, DEMO"]
+          ];
+          target.className = "admin-stats";
+          target.innerHTML = rows.map(function(row) {
+            const value = Number(data && data[row[0]] || 0);
+            return '<div class="admin-stat"><strong>' + escapeHtml(value.toLocaleString("ru-RU")) + '</strong><span>' + escapeHtml(row[1]) + '</span></div>';
+          }).join("");
+        } else if (state.adminSection === "users") {
+          const users = state.adminSearch.length >= 2 ? await adminRequest("admin_users",{search:state.adminSearch}) : [];
+          target.className = "";
+          target.innerHTML = '<div class="admin-card"><strong>Поиск пользователей</strong><form id="adminSearchForm" class="admin-form">' +
+            '<label for="adminSearchInput">Имя, username, email или Telegram ID</label>' +
+            '<input id="adminSearchInput" class="admin-field" value="' + escapeHtml(state.adminSearch) + '" maxlength="120" placeholder="Введите минимум 2 символа">' +
+            '<button class="admin-primary" type="submit">Найти</button></form></div>' +
+            (state.adminSearch.length < 2 ? adminEmpty("Введите минимум два символа, чтобы начать поиск.") :
+              Array.isArray(users) && users.length ? '<div class="admin-list">' + users.map(function(user) {
+                const id = String(user.user_id || user.id || "");
+                const name = user.display_name || user.name || user.handle || user.email || "Пользователь";
+                const subtitle = [user.telegram_id ? "TG " + user.telegram_id : "",user.username ? "@" + user.username : "",user.email || ""].filter(Boolean).join(" · ");
+                return '<div class="admin-row"><div class="admin-row-main"><div class="admin-row-title">' + escapeHtml(name) + '</div><div class="admin-row-sub">' + escapeHtml(subtitle || id) + '</div></div>' +
+                  '<div class="admin-row-actions"><button class="admin-mini" type="button" data-admin-user="' + escapeHtml(id) + '">Карточка</button></div></div>';
+              }).join("") + '</div>' : adminEmpty("Пользователи по этому запросу не найдены."));
+        } else if (state.adminSection === "catalog") {
+          const catalog = await adminRequest("admin_catalog");
+          const groups = [
+            {key:"collections",type:"collection",title:"Коллекции"},
+            {key:"gift_types",type:"gift_type",title:"Типы подарков"},
+            {key:"variants",type:"asset",title:"NFT-варианты"}
+          ];
+          target.className = "";
+          target.innerHTML = groups.map(function(group) {
+            const items = Array.isArray(catalog && catalog[group.key]) ? catalog[group.key] : [];
+            return '<section class="admin-card"><strong>' + group.title + ' · ' + items.length + '</strong>' +
+              (items.length ? '<div class="admin-list">' + items.map(function(item) {
+                const status = String(item.status || "draft");
+                const next = status === "published" ? "draft" : "published";
+                return '<div class="admin-row"><div class="admin-row-main"><div class="admin-row-title">' + escapeHtml(item.name || item.slug || "Без названия") + '</div><div class="admin-row-sub">' +
+                  escapeHtml(status.toUpperCase()) + ' · ' + escapeHtml(item.slug || item.id || "") + '</div></div>' +
+                  '<div class="admin-row-actions"><button class="admin-mini" type="button" data-admin-status="' + escapeHtml(item.id) + '" data-admin-type="' + group.type + '" data-admin-next="' + next + '">' +
+                  (status === "published" ? "Снять" : "Опубликовать") + '</button></div></div>';
+              }).join("") + '</div>' : adminEmpty("Здесь пока пусто.")) + '</section>';
+          }).join("") +
+          '<section class="admin-card"><strong>Создать коллекцию</strong><form id="adminCollectionForm" class="admin-form">' +
+            '<label>Название</label><input class="admin-field" name="name" maxlength="80" required placeholder="Например, VEXA Genesis">' +
+            '<label>Короткий адрес (slug)</label><input class="admin-field" name="slug" maxlength="80" required placeholder="vexa-genesis">' +
+            '<label>Описание</label><input class="admin-field" name="description" maxlength="2000" placeholder="Описание коллекции">' +
+            '<button class="admin-primary" type="submit">Создать черновик</button></form></section>';
+        } else if (state.adminSection === "settings") {
+          const settings = await adminRequest("admin_get_settings");
+          target.className = "";
+          target.innerHTML = '<section class="admin-card"><strong>Настройки торговли</strong><form id="adminSettingsForm" class="admin-form">' +
+            '<label><input type="checkbox" name="trading_enabled" ' + (settings && settings.trading_enabled ? "checked" : "") + '> Торговля включена</label>' +
+            '<label for="adminCommission">Комиссия (базисные пункты, 100 = 1%)</label><input id="adminCommission" class="admin-field" type="number" name="commission_bps" min="0" max="1000" step="1" value="' + escapeHtml(String(settings && settings.commission_bps || 0)) + '">' +
+            '<button class="admin-primary" type="submit">Сохранить настройки</button></form></section>';
+        } else if (state.adminSection === "audit") {
+          const events = await adminRequest("admin_audit",{limit:50});
+          target.className = "";
+          target.innerHTML = Array.isArray(events) && events.length
+            ? '<div class="admin-list">' + events.map(function(event) {
+                const label = event.action || event.event_type || event.operation || "Событие";
+                const stamp = event.created_at || event.occurred_at || "";
+                return '<div class="admin-row"><div class="admin-row-main"><div class="admin-row-title">' + escapeHtml(label) + '</div><div class="admin-row-sub">' + escapeHtml(stamp) + '</div><details><summary class="admin-muted">Подробности</summary><pre class="admin-pre">' + escapeHtml(JSON.stringify(event,null,2)) + '</pre></details></div></div>';
+              }).join("") + '</div>'
+            : adminEmpty("Журнал пока пуст.");
+        }
+        bindAdminEvents(target);
       } catch (error) {
         target.className = "error-banner";
-        target.textContent = error && error.message ? error.message : "Не удалось загрузить административную статистику.";
-        console.error("[VEXA admin overview]", error);
+        target.textContent = error && error.message ? error.message : "Не удалось загрузить административные данные.";
+        console.error("[VEXA admin]", error);
       }
     }
 
+    function bindAdminEvents(target) {
+      target.querySelectorAll("[data-admin-section]").forEach(function(button) {
+        button.addEventListener("click",function(){ haptic(); state.adminSection=button.dataset.adminSection; renderTab(); });
+      });
+      const search = $("adminSearchForm");
+      if (search) search.addEventListener("submit",function(event) {
+        event.preventDefault(); haptic();
+        state.adminSearch = String($("adminSearchInput").value || "").trim();
+        if (state.adminSearch.length < 2) { notice("Введите минимум два символа."); return; }
+        loadAdminSection();
+      });
+      target.querySelectorAll("[data-admin-user]").forEach(function(button) {
+        button.addEventListener("click",async function() {
+          haptic();
+          try {
+            const detail = await adminRequest("admin_user_details",{user_id:button.dataset.adminUser});
+            modal("Карточка пользователя",'<pre class="admin-pre">' + escapeHtml(JSON.stringify(detail,null,2)) + '</pre>',[
+              {label:"Ограничить торговлю на 24 часа",onClick:async function(){
+                if (!window.confirm("Ограничить торговлю этому пользователю на 24 часа?")) return;
+                await adminRequest("admin_set_restriction",{user_id:button.dataset.adminUser,restriction_type:"trading",reason:"Административная проверка VEXA",duration_minutes:1440});
+                notice("Ограничение на торговлю установлено.");
+              }},
+              {label:"Снять все ограничения",onClick:async function(){
+                if (!window.confirm("Снять все ограничения этого пользователя?")) return;
+                await adminRequest("admin_lift_restrictions",{user_id:button.dataset.adminUser});
+                notice("Ограничения сняты.");
+              }},
+              {label:"Закрыть"}
+            ]);
+          } catch(error) { notice(error.message || "Не удалось открыть карточку пользователя."); }
+        });
+      });
+      target.querySelectorAll("[data-admin-status]").forEach(function(button) {
+        button.addEventListener("click",async function() {
+          haptic();
+          const next = button.dataset.adminNext;
+          if (!window.confirm((next==="published" ? "Опубликовать" : "Снять с публикации") + " этот элемент каталога?")) return;
+          try {
+            await adminRequest("admin_set_catalog_status",{target_id:button.dataset.adminStatus,target_type:button.dataset.adminType,status:next});
+            notice("Статус каталога обновлён.");
+            loadAdminSection();
+          } catch(error) { notice(error.message || "Не удалось изменить статус."); }
+        });
+      });
+      const collectionForm = $("adminCollectionForm");
+      if (collectionForm) collectionForm.addEventListener("submit",async function(event) {
+        event.preventDefault(); haptic();
+        const form = new FormData(collectionForm);
+        try {
+          await adminRequest("admin_create_collection",{
+            name:String(form.get("name")||"").trim(),
+            slug:String(form.get("slug")||"").trim(),
+            description:String(form.get("description")||"").trim(),
+            status:"draft"
+          });
+          notice("Коллекция создана как черновик.");
+          loadAdminSection();
+        } catch(error) { notice(error.message || "Не удалось создать коллекцию."); }
+      });
+      const settingsForm = $("adminSettingsForm");
+      if (settingsForm) settingsForm.addEventListener("submit",async function(event) {
+        event.preventDefault(); haptic();
+        const form = new FormData(settingsForm);
+        const commission = Number(form.get("commission_bps"));
+        if (!Number.isSafeInteger(commission) || commission < 0 || commission > 1000) {
+          notice("Комиссия должна быть от 0 до 1000 базисных пунктов."); return;
+        }
+        try {
+          await adminRequest("admin_update_settings",{
+            trading_enabled:form.get("trading_enabled")==="on",
+            commission_bps:commission
+          });
+          notice("Настройки торговли сохранены.");
+          loadAdminSection();
+        } catch(error) { notice(error.message || "Не удалось сохранить настройки."); }
+      });
+    }
     function renderTab() {
       const content = $("pageContent");
       if (!content) return;
@@ -651,7 +828,7 @@
       if (state.tab === "admin") {
         const back = $("adminBack");
         if (back) back.addEventListener("click", function(){haptic();state.tab="profile";renderTab();});
-        loadAdminOverview();
+        loadAdminSection();
       }
       content.querySelectorAll("[data-filter]").forEach(function(button){
         button.addEventListener("click",function(){haptic();state.filter=button.dataset.filter;renderTab();});
