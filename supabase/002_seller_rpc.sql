@@ -1,7 +1,8 @@
--- ============================================================
--- VEXA — Migration 002: seller registration RPC
--- Run in Supabase → SQL Editor (после schema.sql)
--- ============================================================
+-- =====================================================================
+-- LEGACY SELLER/POS RPCs — for the profiles/sellers schema in schema.sql.
+-- Not used by the current NFT marketplace API or its market_* schema.
+-- Apply only to a separate legacy seller/PVZ project/database.
+-- =====================================================================
 
 create or replace function public.tg_profiles_prevent_role_change()
 returns trigger language plpgsql security definer set search_path = public as $$
