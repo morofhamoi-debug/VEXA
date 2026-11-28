@@ -1000,6 +1000,7 @@ async function handleRequest(req: Request) {
       secrets_ready: {
         telegram_bot_token: !!BOT_TOKEN, telegram_webhook_secret: !!WEBHOOK_SECRET,
         supabase_service_key: !!SERVICE_KEY, mini_app_url: !!MINI_APP_URL,
+        telegram_login_client_id_configured: /^\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID),
         owner_id_configured: OWNER_ID_CONFIGURED, owner_id_source: OWNER_ID_SOURCE,
         render_webhook_url_configured: !!TELEGRAM_WEBHOOK_URL
       }
