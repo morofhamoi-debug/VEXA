@@ -20,6 +20,15 @@ try {
 const RENDER_EXTERNAL_URL = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/+$/, "");
 const MINI_APP_URL = (process.env.MINI_APP_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/` : "")).trim();
 const TELEGRAM_WEBHOOK_URL = (process.env.TELEGRAM_WEBHOOK_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/telegram/webhook` : "")).trim();
+const WEBHOOK_SECRET_VALID = /^[A-Za-z0-9_-]{1,256}$/.test(WEBHOOK_SECRET);
+const TELEGRAM_WEBHOOK_URL_VALID = (() => {
+  try {
+    const url = new URL(TELEGRAM_WEBHOOK_URL);
+    return url.protocol === "https:" && !!url.hostname;
+  } catch {
+    return false;
+  }
+})();
 const TELEGRAM_LOGIN_CLIENT_ID = (process.env.TELEGRAM_LOGIN_CLIENT_ID || "").trim();
 const OWNER_ID = (process.env.OWNER_ID || process.env.BOT_OWNER_ID || "").trim();
 const OWNER_ID_SOURCE = process.env.OWNER_ID?.trim() ? "OWNER_ID" : process.env.BOT_OWNER_ID?.trim() ? "BOT_OWNER_ID (legacy)" : "not configured";
@@ -106,14 +115,15 @@ async function proxyEdgeFunction(slug: string, body: unknown, accessToken?: stri
 }
 
 async function handleTelegramNonce() {
-  if (!TELEGRAM_LOGIN_CLIENT_ID) {
+  if (!/^\\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID)) {
     return json({ error: "Telegram Login Client ID is not configured on Render" }, 503);
   }
   try {
     const client = getAdminClient();
     const now = new Date();
-    await client.from("market_telegram_oidc_nonces").delete()
+    const { error: cleanupError } = await client.from("market_telegram_oidc_nonces").delete()
       .lt("expires_at", new Date(now.getTime() - 60 * 60 * 1000).toISOString());
+    if (cleanupError) throw cleanupError;
     const nonce = randomBytes(32).toString("base64url");
     const nonceHash = createHash("sha256").update(nonce).digest("hex");
     const { error } = await client.from("market_telegram_oidc_nonces").insert({
@@ -152,8 +162,12 @@ async function handleRewardApi(req: Request) {
   const auth = await getAuthenticatedUser(req);
   if (!auth.user) return auth.response!;
   const body = await req.json().catch(() => null);
-  const action = body && typeof body === "object" && (body as any).action === "claim" ? "claim" : "status";
-  const initData = body && typeof body === "object" ? (body as any).init_data : null;
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      !["claim", "status"].includes((body as any).action)) {
+    return json({ error: "Invalid reward action" }, 400);
+  }
+  const action = (body as any).action;
+  const initData = (body as any).init_data;
   if (typeof initData !== "string" || !initData || initData.length > 16_384) {
     return json({ error: "Invalid Telegram initData" }, 400);
   }
@@ -217,10 +231,10 @@ async function handleBootstrap(req: Request) {
 }
 
 async function handleMarketApi(req: Request) {
-  if (!SUPABASE_PUBLISHABLE_KEY) return json({ error: "SUPABASE_PUBLISHABLE_KEY is not configured on Render" }, 503);
   try {
     const auth = await getAuthenticatedUser(req);
     if (!auth.user) return auth.response!;
+    if (!SUPABASE_PUBLISHABLE_KEY) return json({ error: "SUPABASE_PUBLISHABLE_KEY is not configured on Render" }, 503);
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         typeof (body as any).action !== "string" || (body as any).action.length > 80) {
@@ -999,6 +1013,8 @@ async function handleRequest(req: Request) {
       ok: true, service: "VEXA Render API + Telegram Bot",
       secrets_ready: {
         telegram_bot_token: !!BOT_TOKEN, telegram_webhook_secret: !!WEBHOOK_SECRET,
+        telegram_webhook_secret_valid: WEBHOOK_SECRET_VALID,
+        telegram_webhook_url_valid: TELEGRAM_WEBHOOK_URL_VALID,
         supabase_service_key: !!SERVICE_KEY, mini_app_url: !!MINI_APP_URL,
         telegram_login_client_id_configured: /^\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID),
         owner_id_configured: OWNER_ID_CONFIGURED, owner_id_source: OWNER_ID_SOURCE,
@@ -1045,8 +1061,8 @@ async function handleRequest(req: Request) {
     return json({ error: "Not found" }, 404);
   }
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-  if (!BOT_TOKEN || !WEBHOOK_SECRET || !SUPABASE_URL || !SERVICE_KEY) {
-    return json({ error: "Bot secrets are not configured: check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render" }, 503);
+  if (!BOT_TOKEN || !WEBHOOK_SECRET_VALID || !SUPABASE_URL || !SERVICE_KEY) {
+    return json({ error: "Bot secrets are not configured or TELEGRAM_WEBHOOK_SECRET is invalid. Check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render" }, 503);
   }
   getAdminClient();
   const body = await req.json().catch(() => null);
@@ -1066,7 +1082,7 @@ async function handleRequest(req: Request) {
     return json({ ok: true, webhook_set: result === true });
   }
 
-  if (req.headers.get("x-telegram-bot-api-secret-token") !== WEBHOOK_SECRET) {
+  if (!WEBHOOK_SECRET_VALID || req.headers.get("x-telegram-bot-api-secret-token") !== WEBHOOK_SECRET) {
     return json({ error: "Unauthorized webhook" }, 401);
   }
 
@@ -1109,7 +1125,7 @@ async function handleRequest(req: Request) {
 }
 
 async function registerWebhook() {
-  if (!BOT_TOKEN || !WEBHOOK_SECRET || !SUPABASE_URL || !SERVICE_KEY || !TELEGRAM_WEBHOOK_URL) {
+  if (!BOT_TOKEN || !WEBHOOK_SECRET_VALID || !SUPABASE_URL || !SERVICE_KEY || !TELEGRAM_WEBHOOK_URL_VALID) {
     console.warn("[render] Webhook auto-registration skipped: check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and RENDER_EXTERNAL_URL");
     return;
   }
@@ -1120,7 +1136,15 @@ async function registerWebhook() {
       allowed_updates: ["message", "callback_query"],
       drop_pending_updates: false,
     });
-    console.log("[render] Telegram webhook registered:", TELEGRAM_WEBHOOK_URL);
+    const webhook = await tg("getWebhookInfo");
+    if (webhook?.url !== TELEGRAM_WEBHOOK_URL) {
+      throw new Error("Telegram did not confirm the expected webhook URL");
+    }
+    console.log("[render] Telegram webhook verified:", {
+      url: TELEGRAM_WEBHOOK_URL,
+      pending_update_count: Number(webhook.pending_update_count || 0),
+      has_last_error: !!webhook.last_error_message,
+    });
   } catch (error) {
     console.error("[render] Could not register Telegram webhook:", error);
   }
@@ -1171,6 +1195,8 @@ const server = createServer(async (incoming, outgoing) => {
 });
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log("[render] VEXA Telegram webhook server listening on port", PORT);
+  const address = server.address();
+  const boundPort = address && typeof address === "object" ? address.port : PORT;
+  console.log("[render] VEXA Telegram webhook server listening on port", boundPort);
   void registerWebhook();
 });
