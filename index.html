@@ -695,7 +695,36 @@
               '<label>Название</label><input class="admin-field" name="name" maxlength="80" required placeholder="Например, VEXA Genesis">' +
               '<label>Короткий адрес (slug)</label><input class="admin-field" name="slug" maxlength="80" required placeholder="vexa-genesis">' +
               '<label>Описание</label><input class="admin-field" name="description" maxlength="2000" placeholder="Описание коллекции">' +
-              '<button class="admin-primary" type="submit">Создать черновик</button></form></section>'
+              '<button class="admin-primary" type="submit">Создать черновик</button></form></section>' +
+            (catalog.collections.length ?
+              '<section class="admin-card"><strong>Создать тип подарка</strong><form id="adminGiftTypeForm" class="admin-form">' +
+                '<label>Коллекция</label><select class="admin-field" name="collection_id" required>' +
+                catalog.collections.map(function(item){return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</option>';}).join("") + '</select>' +
+                '<label>Название</label><input class="admin-field" name="name" maxlength="80" required>' +
+                '<label>Короткий адрес (slug)</label><input class="admin-field" name="slug" maxlength="80" required>' +
+                '<label>Описание</label><input class="admin-field" name="description" maxlength="2000">' +
+                '<label>Обложка URL (необязательно)</label><input class="admin-field" name="cover_url" type="url" maxlength="2048" placeholder="https://…">' +
+                '<button class="admin-primary" type="submit">Создать тип подарка</button></form></section>'
+              : '<section class="admin-card admin-muted">Сначала создай коллекцию, затем можно будет добавить тип подарка.</section>') +
+            (catalog.gift_types.length ?
+              '<section class="admin-card"><strong>Создать NFT-вариант</strong><form id="adminVariantForm" class="admin-form">' +
+                '<label>Тип подарка</label><select class="admin-field" name="gift_type_id" required>' +
+                catalog.gift_types.map(function(item){return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + '</option>';}).join("") + '</select>' +
+                '<label>Название варианта</label><input class="admin-field" name="name" maxlength="120" required>' +
+                '<label>Редкость</label><input class="admin-field" name="rarity" maxlength="40" required placeholder="Обычный / Редкий / Эпический">' +
+                '<label>Описание</label><input class="admin-field" name="description" maxlength="2000">' +
+                '<label>Изображение URL</label><input class="admin-field" name="image_url" type="url" maxlength="2048" placeholder="https://…">' +
+                '<label>3D-модель URL (необязательно)</label><input class="admin-field" name="model_url" type="url" maxlength="2048" placeholder="https://…">' +
+                '<label>Начальная цена, DEMO</label><input class="admin-field" name="initial_price" type="number" min="0" step="1" value="0" required>' +
+                '<label>Максимальный тираж</label><input class="admin-field" name="max_supply" type="number" min="1" step="1" value="100" required>' +
+                '<label>Выпустить экземпляров сразу</label><input class="admin-field" name="mint_quantity" type="number" min="0" step="1" value="0" required>' +
+                '<button class="admin-primary" type="submit">Создать NFT-вариант</button></form></section>' +
+              '<section class="admin-card"><strong>Дополнительный выпуск NFT</strong><form id="adminMintForm" class="admin-form">' +
+                '<label>NFT-вариант</label><select class="admin-field" name="asset_id" required>' +
+                catalog.variants.map(function(item){return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + ' · ' + escapeHtml(item.status) + '</option>';}).join("") + '</select>' +
+                '<label>Количество экземпляров</label><input class="admin-field" name="quantity" type="number" min="1" max="1000" step="1" value="1" required>' +
+                '<button class="admin-primary" type="submit">Выпустить NFT</button></form></section>'
+              : '<section class="admin-card admin-muted">Сначала создай тип подарка и NFT-вариант.</section>')
             : '<div class="admin-card admin-muted">Создание коллекций, типов подарков и NFT-вариантов доступно только владельцу проекта.</div>');
         } else if (state.adminSection === "settings") {
           const settings = await adminRequest("admin_get_settings");
@@ -742,8 +771,24 @@
           haptic();
           try {
             const detail = await adminRequest("admin_user_details",{user_id:button.dataset.adminUser});
-            modal("Карточка пользователя",JSON.stringify(detail,null,2),[
-              {label:"Ограничить торговлю на 24 часа",onClick:async function(){
+            const userActions = [];
+            if (state.role === "OWNER") userActions.push({label:"Изменить баланс",onClick:async function(){
+              const rawAmount = window.prompt("Изменение баланса в DEMO. Положительное число — начислить, отрицательное — списать.", "100");
+              if (rawAmount === null) return;
+              const amount = Number(rawAmount.trim());
+              if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > 1000000000) {
+                notice("Укажи целое ненулевое число в допустимом диапазоне.");
+                return;
+              }
+              const reason = window.prompt("Причина корректировки баланса (обязательно):", "Корректировка владельцем VEXA");
+              if (reason === null || !reason.trim()) return;
+              if (!window.confirm((amount > 0 ? "Начислить " : "Списать ") + Math.abs(amount) + " DEMO?")) return;
+              try {
+                await adminRequest("admin_adjust_balance",{user_id:button.dataset.adminUser,amount:amount,reason:reason.trim()});
+                notice("Баланс пользователя изменён.");
+              } catch(error) { notice(error.message || "Не удалось изменить баланс."); }
+            }});
+            userActions.push({label:"Ограничить торговлю на 24 часа",onClick:async function(){
                 if (!window.confirm("Ограничить торговлю этому пользователю на 24 часа?")) return;
                 try {
                   await adminRequest("admin_set_restriction",{user_id:button.dataset.adminUser,restriction_type:"trading",reason:"Административная проверка VEXA",duration_minutes:1440});
@@ -762,7 +807,8 @@
                 } catch(error) { notice(error.message || "Не удалось снять ограничения."); }
               }},
               {label:"Закрыть"}
-            ]);
+            userActions.push({label:"Закрыть"});
+            modal("Карточка пользователя",JSON.stringify(detail,null,2),userActions);
           } catch(error) { notice(error.message || "Не удалось открыть карточку пользователя."); }
         });
       });
@@ -792,6 +838,72 @@
           notice("Коллекция создана как черновик.");
           loadAdminSection();
         } catch(error) { notice(error.message || "Не удалось создать коллекцию."); }
+      });
+      const giftTypeForm = $("adminGiftTypeForm");
+      if (giftTypeForm) giftTypeForm.addEventListener("submit",async function(event) {
+        event.preventDefault(); haptic();
+        const form = new FormData(giftTypeForm);
+        try {
+          await adminRequest("admin_create_gift_type",{
+            collection_id:String(form.get("collection_id") || ""),
+            name:String(form.get("name") || "").trim(),
+            slug:String(form.get("slug") || "").trim(),
+            description:String(form.get("description") || "").trim(),
+            cover_url:String(form.get("cover_url") || "").trim(),
+            status:"draft"
+          });
+          notice("Тип подарка создан как черновик.");
+          loadAdminSection();
+        } catch(error) { notice(error.message || "Не удалось создать тип подарка."); }
+      });
+      const variantForm = $("adminVariantForm");
+      if (variantForm) variantForm.addEventListener("submit",async function(event) {
+        event.preventDefault(); haptic();
+        const form = new FormData(variantForm);
+        const price = Number(form.get("initial_price"));
+        const supply = Number(form.get("max_supply"));
+        const mint = Number(form.get("mint_quantity"));
+        if (!Number.isSafeInteger(price) || price < 0 ||
+            !Number.isSafeInteger(supply) || supply < 1 ||
+            !Number.isSafeInteger(mint) || mint < 0 || mint > supply) {
+          notice("Проверь цену, тираж и количество выпуска.");
+          return;
+        }
+        try {
+          await adminRequest("admin_create_variant",{
+            gift_type_id:String(form.get("gift_type_id") || ""),
+            name:String(form.get("name") || "").trim(),
+            rarity:String(form.get("rarity") || "").trim(),
+            description:String(form.get("description") || "").trim(),
+            image_url:String(form.get("image_url") || "").trim(),
+            model_url:String(form.get("model_url") || "").trim(),
+            initial_price:price,
+            max_supply:supply,
+            mint_quantity:mint,
+            status:"draft"
+          });
+          notice("NFT-вариант создан как черновик.");
+          loadAdminSection();
+        } catch(error) { notice(error.message || "Не удалось создать NFT-вариант."); }
+      });
+      const mintForm = $("adminMintForm");
+      if (mintForm) mintForm.addEventListener("submit",async function(event) {
+        event.preventDefault(); haptic();
+        const form = new FormData(mintForm);
+        const quantity = Number(form.get("quantity"));
+        if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000) {
+          notice("Количество выпуска должно быть от 1 до 1000.");
+          return;
+        }
+        if (!window.confirm("Выпустить " + quantity + " экземпляров выбранного NFT?")) return;
+        try {
+          await adminRequest("admin_mint_collectibles",{
+            asset_id:String(form.get("asset_id") || ""),
+            quantity:quantity
+          });
+          notice("NFT успешно выпущены.");
+          loadAdminSection();
+        } catch(error) { notice(error.message || "Не удалось выпустить NFT."); }
       });
       const settingsForm = $("adminSettingsForm");
       if (settingsForm) settingsForm.addEventListener("submit",async function(event) {
