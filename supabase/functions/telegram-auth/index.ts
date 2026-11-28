@@ -134,12 +134,14 @@ async function verifyTelegramOidc(
   if (!idToken || idToken.length > 16_384 || !nonce || nonce.length < 32 || nonce.length > 128) {
     throw new Error("Invalid Telegram OIDC response");
   }
-  if (!/^\\d+$/.test(clientId)) throw new Error("Telegram Login is not configured");
+  if (!/^\d+$/.test(clientId)) throw new Error("Telegram Login is not configured");
 
   const { payload } = await jwtVerify(idToken, TELEGRAM_OIDC_JWKS, {
     issuer: "https://oauth.telegram.org",
     audience: clientId,
     algorithms: ["RS256"],
+    requiredClaims: ["iss", "aud", "exp", "iat", "sub", "nonce", "id"],
+    maxTokenAge: "15m",
     clockTolerance: 5,
   });
 
@@ -168,13 +170,6 @@ async function verifyTelegramOidc(
   if (!nonceRecord) throw new Error("Telegram login nonce was already used or expired");
 
   const authHash = await sha256Hex(idToken);
-  const { error: replayError } = await admin.from("market_telegram_auth_nonces").insert({
-    auth_hash: authHash,
-    expires_at: new Date((Number(payload.exp) || now + 300) * 1000).toISOString(),
-  });
-  if (replayError?.code === "23505") throw new Error("Telegram login token was already used");
-  if (replayError) throw replayError;
-
   const firstName = String(payload.given_name || payload.name || "").trim().slice(0, 64);
   const lastName = String(payload.family_name || "").trim().slice(0, 64);
   if (!firstName) throw new Error("Telegram account has no first name");
@@ -203,6 +198,7 @@ async function verifyTelegramOidc(
     displayName: [firstName, lastName].filter(Boolean).join(" ").slice(0, 60),
     authHash,
     authDate: issuedAt,
+    authExpiresAt: Number(payload.exp),
   };
 }
 
@@ -242,8 +238,8 @@ Deno.serve(async (req: Request) => {
       )
       : await verifyInitData(typeof body.init_data === "string" ? body.init_data : "", botToken);
 
-    // Remove expired hashes occasionally, then atomically claim this signed
-    // initData hash. The unique key rejects replayed Telegram launch payloads.
+    // Periodically remove expired hashes and atomically claim the verified
+    // Telegram proof. Mini App initData expires in 15m; OIDC lasts until exp.
     await admin.from("market_telegram_auth_nonces")
       .delete()
       .lt("expires_at", new Date(Date.now() - 60 * 60 * 1000).toISOString());
@@ -252,7 +248,7 @@ Deno.serve(async (req: Request) => {
       .from("market_telegram_auth_nonces")
       .insert({
         auth_hash: telegram.authHash,
-        expires_at: new Date((telegram.authDate + 15 * 60) * 1000).toISOString(),
+        expires_at: new Date((telegram.authExpiresAt || (telegram.authDate + 15 * 60)) * 1000).toISOString(),
       });
     if (nonceError?.code === "23505") {
       return json({ error: "Telegram session was already used. Reopen the Mini App from Telegram." }, 409);
@@ -443,6 +439,7 @@ Deno.serve(async (req: Request) => {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Telegram authentication failed";
+    const errorCode = String((error as any)?.code || "");
     const authFailure = [
       "Invalid Telegram data",
       "Telegram signature is invalid",
@@ -455,9 +452,11 @@ Deno.serve(async (req: Request) => {
       "Telegram login nonce mismatch",
       "Telegram login session expired",
       "Telegram login nonce was already used or expired",
-    ].includes(message);
-    const replayFailure = message === "Telegram session was already used. Reopen the Mini App from Telegram.";
+      "Telegram login token was already used",
+    ].includes(message) || /^(ERR_JWT_|ERR_JWS_|ERR_JOSE_ALG_NOT_ALLOWED|ERR_JWKS_NO_MATCHING_KEY)/.test(errorCode);
+    const replayFailure = message === "Telegram session was already used. Reopen the Mini App from Telegram." ||
+      message === "Telegram login token was already used";
     const safeMessage = authFailure || replayFailure ? message : "Unable to sign in with Telegram";
-    return json({ error: safeMessage }, authFailure ? 401 : replayFailure ? 409 : 500);
+    return json({ error: safeMessage }, replayFailure ? 409 : authFailure ? 401 : 500);
   }
 });
