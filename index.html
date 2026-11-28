@@ -111,7 +111,7 @@
         <input id="emailInput" type="email" placeholder="Твоя электронная почта" autocomplete="email" required>
         <button class="primary" type="submit">Получить ссылку для входа</button>
       </form>
-      <p class="small-note" id="authHint">Открой VEXA через Telegram Mini App или войди по электронной почте.</p>
+      <p class="small-note" id="authHint">Открой NFT 𝙺𝚑𝚊𝚖𝚘𝚒 через Telegram Mini App или войди по электронной почте.</p>
     </div>
   </section>
 
@@ -290,7 +290,7 @@
           : [{label:"Понятно"}];
         modal(
           "Войдите через Telegram",
-          "Чтобы создать аккаунт автоматически, откройте бота VEXA в Telegram и запустите Mini App. Через обычный сайт Telegram-авторизация не выполняется.",
+          "Чтобы создать аккаунт автоматически, откройте бота NFT 𝙺𝚑𝚊𝚖𝚘𝚒 в Telegram и запустите Mini App. Через обычный сайт Telegram-авторизация не выполняется.",
           actions
         );
         return;
@@ -320,7 +320,7 @@
         showApp();
         openRequestedNft();
       } catch (error) {
-        console.error("[VEXA Telegram auth]", error);
+        console.error("[NFT Khamoi Telegram auth]", error);
         const message = error && error.message ? error.message : "Ошибка входа через Telegram.";
         notice(message);
         if (button) { button.disabled = false; button.innerHTML = '<svg class="tg-icon" viewBox="0 0 24 24" fill="none"><path fill="currentColor" d="M21.8 4.2 18.5 20c-.25 1.1-.9 1.35-1.85.84l-5.1-3.75-2.46 2.37c-.27.27-.5.5-1.02.5l.36-5.2 9.47-8.55c.42-.37-.1-.58-.65-.21L5.55 13.13.55 11.57c-1.08-.34-1.1-1.08.23-1.58L20.3 2.48c.9-.33 1.7.22 1.5 1.72Z"/></svg>Продолжить через Telegram'; }
@@ -379,7 +379,7 @@
         html += '<div class="list">' + state.collections.map(function(item){
           return '<div class="collection-row"><div class="collection-cover">' +
             (item.cover_url ? '<img src="' + escapeHtml(item.cover_url) + '" alt="">' : '🎁') +
-            '</div><div><div class="collection-name">' + escapeHtml(item.name) + '</div><div class="collection-description">' + escapeHtml(item.description || "Коллекция VEXA") + '</div></div></div>';
+            '</div><div><div class="collection-name">' + escapeHtml(item.name) + '</div><div class="collection-description">' + escapeHtml(item.description || "Коллекция NFT 𝙺𝚑𝚊𝚖𝚘𝚒") + '</div></div></div>';
         }).join("") + '</div>';
         return html;
       }
@@ -404,7 +404,7 @@
       const avatar = photo ? '<img class="profile-avatar" src="' + escapeHtml(photo) + '" alt="">' : '<div class="profile-avatar">' + escapeHtml(initial()) + '</div>';
       return '<h1 class="page-title">Профиль</h1><p class="page-sub">Твой аккаунт NFT 𝙺𝚑𝚊𝚖𝚘𝚒</p>' +
         '<div class="profile-card"><div class="profile-main">' + avatar + '<div><div class="profile-name">' + escapeHtml(displayName()) + '</div>' +
-        '<div class="profile-handle">' + (p.handle ? "@" + escapeHtml(p.handle) : "Пользователь VEXA") + '</div></div></div>' +
+        '<div class="profile-handle">' + (p.handle ? "@" + escapeHtml(p.handle) : "Пользователь NFT 𝙺𝚑𝚊𝚖𝚘𝚒") + '</div></div></div>' +
         '<div class="profile-id">Telegram ID: ' + escapeHtml(tgId) + '</div>' +
         '<div class="profile-id">Баланс: ' + priceText(state.wallet && state.wallet.balance || 0,state.wallet && state.wallet.currency_code) + '</div>' +
         '<button id="logout" class="logout" type="button">Выйти из аккаунта</button></div>';
@@ -433,7 +433,7 @@
         button.addEventListener("click",function(){
           const item=state.assets.find(function(x){return x.id===button.dataset.gift;});
           if(!item) return;
-          modal(item.name,item.description || "Коллекционный NFT-подарок VEXA.",[{label:"Закрыть"}]);
+          modal(item.name,item.description || "Коллекционный NFT-подарок NFT 𝙺𝚑𝚊𝚖𝚘𝚒.",[{label:"Закрыть"}]);
         });
       });
     }
@@ -443,7 +443,7 @@
         try { tg.ready(); tg.expand(); } catch (_) {}
       }
       if (!supabase) {
-        $("authHint").textContent = "Не удалось подключить VEXA к Supabase. Проверь config.js.";
+        $("authHint").textContent = "Не удалось подключить NFT 𝙺𝚑𝚊𝚖𝚘𝚒 к Supabase. Проверь config.js.";
         showAuth();
         return;
       }
@@ -464,7 +464,7 @@
           showAuth();
         }
       } catch (error) {
-        console.error("[VEXA startup]",error);
+        console.error("[NFT Khamoi startup]",error);
         showAuth();
       }
     }
@@ -487,7 +487,7 @@
         });
         if(result.error) throw result.error;
         notice("Ссылка для входа отправлена на почту.");
-        $("authHint").textContent="Открой письмо от VEXA и перейди по ссылке для входа.";
+        $("authHint").textContent="Открой письмо от NFT 𝙺𝚑𝚊𝚖𝚘𝚒 и перейди по ссылке для входа.";
       } catch(error) {
         notice(error && error.message ? error.message : "Не удалось отправить письмо.");
       } finally {
