@@ -148,13 +148,20 @@ Deno.serve(async (req: Request) => {
       p_telegram_id: telegram.id,
     });
     if (rewardError) throw rewardError;
+    const { data: confirmedClaim, error: confirmedClaimError } = await admin
+      .from("market_khamoi_reward_claims")
+      .select("id,amount")
+      .eq("telegram_id", telegram.id)
+      .eq("user_id", authUserId)
+      .maybeSingle();
+    if (confirmedClaimError) throw confirmedClaimError;
     return json({
       ok: true,
       subscribed: true,
       status: membership.status,
-      claimed: result?.awarded !== true,
+      claimed: !!confirmedClaim,
       awarded: result?.awarded === true,
-      amount: result?.amount || 0,
+      amount: Number(confirmedClaim?.amount ?? result?.amount ?? 0),
       currency: result?.currency || "DEMO",
       balance: result?.balance ?? null,
     });
