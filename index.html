@@ -239,11 +239,13 @@
         claim.disabled = true;
         claim.textContent = "Проверяем…";
         try {
-          const response = await supabase.functions.invoke("khamoi-reward", {
-            body: { action: "claim", init_data: tg && tg.initData ? tg.initData : "" }
+          const response = await fetch("/api/reward", {
+            method: "POST",
+            headers: { "content-type": "application/json", "authorization": "Bearer " + state.session.access_token },
+            body: JSON.stringify({ action: "claim", init_data: tg && tg.initData ? tg.initData : "" })
           });
-          if (response.error) throw response.error;
-          const result = response.data || {};
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || "Не удалось проверить подписку");
           if (!result.ok) throw new Error(result.error || "Не удалось проверить подписку");
           state.reward = result;
           if (result.awarded) {
@@ -271,11 +273,14 @@
         return;
       }
       try {
-        const response = await supabase.functions.invoke("khamoi-reward", {
-          body: { action: "status", init_data: tg.initData }
+        const response = await fetch("/api/reward", {
+          method: "POST",
+          headers: { "content-type": "application/json", "authorization": "Bearer " + state.session.access_token },
+          body: JSON.stringify({ action: "status", init_data: tg.initData })
         });
-        if (response.error) throw response.error;
-        state.reward = response.data || null;
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Не удалось проверить статус бонуса");
+        state.reward = payload || null;
       } catch (error) {
         console.warn("[Khamoi reward status]", error);
         state.reward = { error: true, errorMessage: error && error.message ? error.message : "Не удалось получить статус подписки." };
