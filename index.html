@@ -79,6 +79,14 @@
     .profile-handle{font-size:13px;color:var(--muted);margin-top:3px}
     .profile-id{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:15px;margin-top:17px;word-break:break-all}
     .logout{margin-top:16px;border:1px solid #f0d9df;background:#fff;color:#d34b65;border-radius:14px;padding:13px 15px;width:100%;font-weight:700}
+    .role-chip{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:#f1edff;color:#6544bf;font-size:12px;font-weight:800;margin-top:12px}
+    .admin-card{margin-top:16px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px}
+    .admin-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+    .admin-stat{border:1px solid var(--line);border-radius:14px;padding:13px;min-width:0}
+    .admin-stat strong{display:block;font-size:21px;font-weight:850}
+    .admin-stat span{font-size:11px;color:var(--muted)}
+    .admin-action{width:100%;border:0;border-radius:13px;padding:13px;background:var(--accent);color:#fff;font-weight:800;margin-top:12px}
+    .error-banner{margin:0 0 14px;padding:12px 14px;border:1px solid #f1c6c6;background:#fff4f4;color:#9c3232;border-radius:14px;font-size:12px;line-height:1.45}
     .bottom-nav{position:fixed;z-index:10;bottom:0;left:0;right:0;background:rgba(255,255,255,.96);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
     .nav-inner{width:min(100%,480px);margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
     .nav-button{display:grid;justify-items:center;gap:4px;padding:6px;border:0;border-radius:12px;background:transparent;color:var(--muted);font-size:11px;font-weight:650}
@@ -146,12 +154,21 @@
       ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
       : null;
     const $ = (id) => document.getElementById(id);
-    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,tab:"gifts",filter:"gifts" };
+    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,role:"USER",roleInfo:null,roleError:null,dataError:null,tab:"gifts",filter:"gifts" };
 
     function escapeHtml(value) {
       return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch) {
         return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
       });
+    }
+    function haptic() {
+      try {
+        if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.impactOccurred === "function") {
+          tg.HapticFeedback.impactOccurred("light");
+          return;
+        }
+        if (navigator && typeof navigator.vibrate === "function") navigator.vibrate(8);
+      } catch (_) {}
     }
     function notice(message) {
       $("noticeRoot").innerHTML = '<div class="notice">' + escapeHtml(message) + '</div>';
@@ -167,6 +184,7 @@
       $("modalRoot").classList.remove("hidden");
       $("modalRoot").querySelectorAll("[data-modal-action]").forEach(function(button) {
         button.addEventListener("click", function(){
+          haptic();
           const item = buttons[Number(button.dataset.modalAction)];
           $("modalRoot").classList.add("hidden");
           if (item && item.onClick) item.onClick();
