@@ -1041,13 +1041,17 @@ async function handleRequest(req: Request) {
     }
     return json({ ok: true });
   } catch (error) {
-    console.error("[khamoi bot update]", error);
-    // Keep the webhook acknowledged: the action error is sent to the user
-    // where possible and must not replay non-idempotent market orders.
+    const failure = error as any;
+    console.error("[khamoi bot update]", {
+      name: error instanceof Error ? error.name : "UnknownError",
+      code: typeof failure?.code === "string" ? failure.code : undefined,
+    });
+    // The update is acknowledged after deduplication to avoid replaying a trade
+    // that may already have reached the database. Do not expose internal errors.
     const chatId = body?.message?.chat?.id || body?.callback_query?.message?.chat?.id;
     if (chatId) {
-      await sendMessage(chatId, "Не удалось выполнить действие: " +
-        html(error instanceof Error ? error.message : "неизвестная ошибка")).catch(() => null);
+      await sendMessage(chatId, "Не удалось выполнить действие из-за технической ошибки. Попробуй ещё раз позже.")
+        .catch(() => null);
     }
     return json({ ok: true, handled_with_error: true });
   }
