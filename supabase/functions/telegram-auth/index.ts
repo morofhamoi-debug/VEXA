@@ -115,6 +115,74 @@ async function verifyInitData(raw: string, botToken: string) {
   };
 }
 
+async function verifyLoginWidgetData(input: unknown, botToken: string) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("Invalid Telegram login data");
+  }
+  const data = input as Record<string, unknown>;
+  const values = new Map<string, string>();
+  for (const [key, value] of Object.entries(data)) {
+    if (typeof value !== "string" && typeof value !== "number") {
+      throw new Error("Invalid Telegram login data");
+    }
+    values.set(key, String(value));
+  }
+
+  const suppliedHash = hexToBytes(values.get("hash") || "");
+  const authDate = Number(values.get("auth_date"));
+  const now = Math.floor(Date.now() / 1000);
+  if (!suppliedHash || !Number.isSafeInteger(authDate) ||
+      authDate > now + 60 || now - authDate > 15 * 60) {
+    throw new Error("Telegram login data expired");
+  }
+
+  const checkString = [...values.entries()]
+    .filter(([key]) => key !== "hash")
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+
+  // Telegram Login Widget: HMAC key is SHA256(bot_token).
+  const secretKey = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(botToken)));
+  const expectedHash = await hmacSha256(secretKey, checkString);
+  if (!constantTimeEqual(expectedHash, suppliedHash)) {
+    throw new Error("Telegram login signature is invalid");
+  }
+
+  const telegramId = Number(values.get("id"));
+  if (!Number.isSafeInteger(telegramId) || telegramId <= 0 ||
+      telegramId > 4_503_599_627_370_495) {
+    throw new Error("Telegram user ID is invalid");
+  }
+  const firstName = String(values.get("first_name") || "").trim().slice(0, 64);
+  const lastName = String(values.get("last_name") || "").trim().slice(0, 64);
+  if (!firstName) throw new Error("Telegram account has no first name");
+  const rawUsername = values.get("username") || "";
+  const username = /^[A-Za-z0-9_]{5,32}$/.test(rawUsername) ? rawUsername : null;
+
+  let photoUrl: string | null = null;
+  const rawPhoto = values.get("photo_url") || "";
+  if (rawPhoto && rawPhoto.length <= 2048) {
+    try {
+      const url = new URL(rawPhoto);
+      if (url.protocol === "https:" && url.hostname === "t.me") photoUrl = url.toString();
+    } catch {
+      photoUrl = null;
+    }
+  }
+
+  return {
+    id: String(telegramId),
+    username,
+    firstName,
+    lastName,
+    photoUrl,
+    displayName: [firstName, lastName].filter(Boolean).join(" ").slice(0, 60),
+    authHash: (values.get("hash") || "").toLowerCase(),
+    authDate,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { status: 200, headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -135,8 +203,12 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json().catch(() => null);
-    const initData = typeof body?.init_data === "string" ? body.init_data : "";
-    const telegram = await verifyInitData(initData, botToken);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return json({ error: "Invalid Telegram authentication payload" }, 400);
+    }
+    const telegram = body.widget_data
+      ? await verifyLoginWidgetData(body.widget_data, botToken)
+      : await verifyInitData(typeof body.init_data === "string" ? body.init_data : "", botToken);
 
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -350,6 +422,9 @@ Deno.serve(async (req: Request) => {
       "Telegram user data is missing",
       "Telegram user ID is invalid",
       "Telegram account has no first name",
+      "Invalid Telegram login data",
+      "Telegram login signature is invalid",
+      "Telegram login data expired",
     ].includes(message);
     const replayFailure = message === "Telegram session was already used. Reopen the Mini App from Telegram.";
     const safeMessage = authFailure || replayFailure ? message : "Unable to sign in with Telegram";
