@@ -50,12 +50,13 @@ for (const path of files) {
   }
 }
 
-const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSource] = await Promise.all([
+const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSource, roleSource] = await Promise.all([
   readFile(new URL("../index.html", import.meta.url), "utf8"),
   readFile(new URL("../server.ts", import.meta.url), "utf8"),
   readFile(new URL("../supabase/functions/telegram-auth/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../supabase/functions/market-api/index.ts", import.meta.url), "utf8"),
   readFile(new URL("../config.js", import.meta.url), "utf8"),
+  readFile(new URL("../lib/roles.mjs", import.meta.url), "utf8"),
 ]);
 
 const invariants = [
@@ -73,7 +74,8 @@ const invariants = [
   [/adminMintForm/, indexSource, "OWNER panel must expose NFT minting"],
   [/admin_adjust_balance/, indexSource, "OWNER panel must expose balance adjustment"],
   [/asset:market_assets\(/, renderSource, "Owned NFT bootstrap must include canonical asset metadata"],
-  [/telegramId === OWNER_ID/, renderSource, "Render OWNER must be resolved from verified Telegram ID"],
+  [/verifiedTelegramId === configuredOwnerId/, roleSource, "OWNER must be resolved from the verified Telegram ID"],
+  [/ownerIdConfigured === true/, roleSource, "OWNER resolution must fail closed when Render OWNER_ID is not configured"],
   [/issuer: "https:\/\/oauth\.telegram\.org"/, telegramAuthSource, "Telegram OIDC issuer must be validated"],
   [/audience: clientId/, telegramAuthSource, "Telegram OIDC audience must be validated"],
   [/payload\.nonce !== nonce/, telegramAuthSource, "Telegram OIDC nonce must be validated"],
