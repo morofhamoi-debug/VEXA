@@ -573,7 +573,7 @@
       if (!state.mine.length) return html + emptyState("🧸","Здесь пока пусто","Купленные и полученные подарки будут отображаться здесь.");
       const byId = new Map(state.assets.map(function(asset){ return [asset.id,asset]; }));
       const cards = state.mine.map(function(item){
-        const asset = byId.get(item.asset_id) || {};
+        const asset = item.asset && typeof item.asset === "object" ? item.asset : byId.get(item.asset_id) || {};
         return giftCard({id:asset.id || item.asset_id,name:asset.name || "NFT-подарок",description:asset.description,image_url:asset.image_url,rarity:asset.rarity,initial_price:asset.initial_price});
       }).join("");
       return html + '<div class="gift-grid">' + cards + '</div>';
@@ -849,9 +849,10 @@
       content.querySelectorAll("[data-gift]").forEach(function(button){
         button.addEventListener("click",function(){
           haptic();
-          const item=state.assets.find(function(x){return x.id===button.dataset.gift;});
-          if(!item) return;
-          modal(item.name,item.description || "Коллекционный NFT-подарок NFT 𝙺𝚑𝚊𝚖𝚘𝚒.",[{label:"Закрыть"}]);
+          const item=state.assets.find(function(x){return x.id===button.dataset.gift;}) ||
+            state.mine.map(function(owned){ return owned.asset; }).find(function(asset){ return asset && asset.id===button.dataset.gift; });
+          if(!item) { notice("Информация об этом NFT пока недоступна."); return; }
+          modal(item.name || "NFT-подарок",item.description || "Коллекционный NFT-подарок NFT 𝙺𝚑𝚊𝚖𝚘𝚒.",[{label:"Закрыть"}]);
         });
       });
     }
