@@ -726,11 +726,13 @@
                 '<label>Максимальный тираж</label><input class="admin-field" name="max_supply" type="number" min="1" step="1" value="100" required>' +
                 '<label>Выпустить экземпляров сразу</label><input class="admin-field" name="mint_quantity" type="number" min="0" step="1" value="0" required>' +
                 '<button class="admin-primary" type="submit">Создать NFT-вариант</button></form></section>' +
-              '<section class="admin-card"><strong>Дополнительный выпуск NFT</strong><form id="adminMintForm" class="admin-form">' +
-                '<label>NFT-вариант</label><select class="admin-field" name="asset_id" required>' +
-                catalog.variants.map(function(item){return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + ' · ' + escapeHtml(item.status) + '</option>';}).join("") + '</select>' +
-                '<label>Количество экземпляров</label><input class="admin-field" name="quantity" type="number" min="1" max="1000" step="1" value="1" required>' +
-                '<button class="admin-primary" type="submit">Выпустить NFT</button></form></section>'
+              (Array.isArray(catalog.variants) && catalog.variants.length ?
+                '<section class="admin-card"><strong>Дополнительный выпуск NFT</strong><form id="adminMintForm" class="admin-form">' +
+                  '<label>NFT-вариант</label><select class="admin-field" name="asset_id" required>' +
+                  catalog.variants.map(function(item){return '<option value="' + escapeHtml(item.id) + '">' + escapeHtml(item.name) + ' · ' + escapeHtml(item.status) + '</option>';}).join("") + '</select>' +
+                  '<label>Количество экземпляров</label><input class="admin-field" name="quantity" type="number" min="1" max="1000" step="1" value="1" required>' +
+                  '<button class="admin-primary" type="submit">Выпустить NFT</button></form></section>'
+                : '<section class="admin-card admin-muted">Сначала создай NFT-вариант, после чего можно будет выпустить его экземпляры.</section>')
               : '<section class="admin-card admin-muted">Сначала создай тип подарка и NFT-вариант.</section>')
             : '<div class="admin-card admin-muted">Создание коллекций, типов подарков и NFT-вариантов доступно только владельцу проекта.</div>');
         } else if (state.adminSection === "settings") {
