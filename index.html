@@ -666,7 +666,7 @@
               Array.isArray(users) && users.length ? '<div class="admin-list">' + users.map(function(user) {
                 const id = String(user.user_id || user.id || "");
                 const name = user.display_name || user.name || user.handle || user.email || "Пользователь";
-                const subtitle = [user.telegram_id ? "TG " + user.telegram_id : "",user.username ? "@" + user.username : "",user.email || ""].filter(Boolean).join(" · ");
+                const subtitle = [user.telegram_id ? "TG " + user.telegram_id : "",user.telegram_username ? "@" + user.telegram_username : user.handle ? "@" + user.handle : "",user.email || ""].filter(Boolean).join(" · ");
                 return '<div class="admin-row"><div class="admin-row-main"><div class="admin-row-title">' + escapeHtml(name) + '</div><div class="admin-row-sub">' + escapeHtml(subtitle || id) + '</div></div>' +
                   '<div class="admin-row-actions"><button class="admin-mini" type="button" data-admin-user="' + escapeHtml(id) + '">Карточка</button></div></div>';
               }).join("") + '</div>' : adminEmpty("Пользователи по этому запросу не найдены."));
