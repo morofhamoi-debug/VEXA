@@ -66,6 +66,7 @@ const invariants = [
   [/fetch\("\/api\/auth\/telegram-oidc"/, indexSource, "Website Telegram ID token must go to Render"],
   [/const OWNER_ID = \(process\.env\.OWNER_ID \|\| ""\)\.trim\(\)/, renderSource, "Render must read only OWNER_ID"],
   [/pathname === "\/api\/me"/, renderSource, "Render must expose the authenticated role resolver"],
+  [/market_explicit_admin_is_authorized/, renderSource, "Render must resolve ADMIN only from explicit membership"],
   [/role_diagnostics:/, renderSource, "Render /api/me must expose safe role resolution diagnostics"],
   [/telegram_webhook_state: webhookRegistrationState/, renderSource, "Render health must report actual Telegram webhook registration state"],
   [/resolveVexaRole\(/, renderSource, "Render must use the centralized role resolver"],
