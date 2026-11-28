@@ -691,6 +691,10 @@
           await signInTelegram();
         } else {
           showAuth();
+          void prepareWebTelegramLogin().catch(function(error) {
+            console.warn("[VEXA Telegram OIDC preparation]", error);
+            $("authHint").textContent = "Вход через Telegram будет доступен после настройки Telegram Login Client ID в Render и разрешённого адреса сайта в BotFather. Также можно войти по электронной почте.";
+          });
         }
       } catch (error) {
         console.error("[NFT Khamoi startup]",error);
