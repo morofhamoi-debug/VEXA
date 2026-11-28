@@ -90,7 +90,7 @@ Keep these in Supabase → Edge Functions → Secrets because the deployed funct
 - TELEGRAM_LOGIN_CLIENT_ID
 - SUPABASE_URL
 - SUPABASE_SERVICE_ROLE_KEY
-- OWNER_ID — same numeric Telegram user ID as Render; BOT_OWNER_ID is accepted as a legacy alias by the Edge bot.
+- BOT_OWNER_ID — optional legacy-only owner setting for the retired Supabase webhook bot. The active bot reads OWNER_ID only from Render; do not copy OWNER_ID into Supabase secrets.
 
 The website Login SDK call uses its supported `profile` option; the SDK returns an OIDC ID token and the underlying OIDC flow includes the required `openid` scope. The server verifies the token signature and claims. Do not add `openid` to the SDK's `scope` array: the JavaScript SDK options list `profile`, `phone` and `write`.
 
