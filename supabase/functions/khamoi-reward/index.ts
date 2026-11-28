@@ -166,9 +166,17 @@ Deno.serve(async (req: Request) => {
       balance: result?.balance ?? null,
     });
   } catch (error) {
-    console.error("[khamoi-reward]", error);
+    const failure = error as any;
     const message = error instanceof Error ? error.message : "Request failed";
-    const status = /signature|Telegram session|Telegram data|Telegram user/.test(message) ? 401 : 400;
-    return json({ error: message }, status);
+    const authenticationFailure = /signature|Telegram session|Telegram data|Telegram user/.test(message);
+    const linkFailure = message === "Telegram account is not linked";
+    console.error("[khamoi-reward]", {
+      name: error instanceof Error ? error.name : "UnknownError",
+      code: typeof failure?.code === "string" ? failure.code : undefined,
+      status: Number.isSafeInteger(failure?.status) ? failure.status : undefined,
+    });
+    if (authenticationFailure) return json({ error: message }, 401);
+    if (linkFailure) return json({ error: message }, 403);
+    return json({ error: "Не удалось проверить подписку или начислить награду. Попробуй позже." }, 500);
   }
 });
