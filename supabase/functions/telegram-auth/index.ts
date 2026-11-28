@@ -326,7 +326,7 @@ Deno.serve(async (req: Request) => {
           page: 1,
           perPage: 1000,
         });
-        if (recoverError) throw error;
+        if (recoverError) throw recoverError;
         authUser = (recovered.users || []).find((user: any) =>
           String(user.email || "").toLowerCase() === syntheticEmail
         ) || null;
