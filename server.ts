@@ -8,6 +8,7 @@ const JSON_HEADERS = { "content-type": "application/json" };
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
 const WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim();
+const SUPABASE_PUBLISHABLE_KEY = (process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
 let SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 try {
   const secretKeys = JSON.parse(process.env.SUPABASE_SECRET_KEYS || "{}");
@@ -71,14 +72,85 @@ async function serveStatic(pathname: string, method: string) {
   }
 }
 
-async function handleMe(req: Request) {
+async function getAuthenticatedUser(req: Request) {
   const match = /^Bearer\\s+([^\\s]+)$/i.exec(req.headers.get("authorization") || "");
-  if (!match) return json({ error: "Authentication required" }, 401, { "cache-control": "no-store" });
+  if (!match) return { user: null, response: json({ error: "Authentication required" }, 401, { "cache-control": "no-store" }) };
+  const client = getAdminClient();
+  const { data, error } = await client.auth.getUser(match[1]);
+  if (error || !data?.user) return { user: null, response: json({ error: "Invalid or expired session" }, 401, { "cache-control": "no-store" }) };
+  return { user: data.user, token: match[1] };
+}
+
+async function handleBootstrap(req: Request) {
   try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) return auth.response!;
+    const userId = auth.user.id;
     const client = getAdminClient();
-    const { data, error } = await client.auth.getUser(match[1]);
-    if (error || !data?.user) return json({ error: "Invalid or expired session" }, 401, { "cache-control": "no-store" });
-    const user = data.user;
+    const [profile, wallet, assets, collections, mine] = await Promise.all([
+      client.from("market_profiles").select("id,handle,display_name,avatar_url,bio").eq("id", userId).maybeSingle(),
+      client.from("market_wallets").select("balance,currency_code").eq("user_id", userId).maybeSingle(),
+      client.from("market_assets").select("id,name,description,image_url,rarity,initial_price").eq("status", "published").order("published_at", { ascending: false }).limit(60),
+      client.from("market_collections").select("id,name,description,cover_url").eq("status", "published").order("created_at", { ascending: false }).limit(40),
+      client.from("market_collectibles").select("id,serial_number,minted_at,asset_id").eq("owner_id", userId).order("minted_at", { ascending: false }).limit(100),
+    ]);
+    const failures = [
+      ["market_profiles", profile.error], ["market_wallets", wallet.error],
+      ["market_assets", assets.error], ["market_collections", collections.error],
+      ["market_collectibles", mine.error],
+    ].filter(([, error]) => !!error);
+    if (failures.length) {
+      for (const [table, error] of failures) console.error("[render bootstrap]", table, (error as any)?.code || "query_failed");
+      return json({ error: "Не удалось загрузить данные аккаунта", code: "DATA_QUERY_FAILED" }, 500, { "cache-control": "no-store" });
+    }
+    return json({
+      ok: true,
+      profile: profile.data || null,
+      wallet: wallet.data || null,
+      assets: assets.data || [],
+      collections: collections.data || [],
+      mine: mine.data || [],
+    }, 200, { "cache-control": "no-store", "vary": "authorization" });
+  } catch (error) {
+    console.error("[render bootstrap]", error instanceof Error ? error.message : "unknown error");
+    return json({ error: "Не удалось загрузить данные аккаунта" }, 500, { "cache-control": "no-store" });
+  }
+}
+
+async function handleMarketApi(req: Request) {
+  if (!SUPABASE_PUBLISHABLE_KEY) return json({ error: "SUPABASE_PUBLISHABLE_KEY is not configured on Render" }, 503);
+  try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) return auth.response!;
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        typeof (body as any).action !== "string" || (body as any).action.length > 80) {
+      return json({ error: "Invalid market API request" }, 400);
+    }
+    const upstream = await fetch(SUPABASE_URL + "/functions/v1/market-api", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "authorization": "Bearer " + auth.token,
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    const data = await upstream.json().catch(() => ({ error: "Invalid response from market API" }));
+    return json(data, upstream.status, { "cache-control": "no-store" });
+  } catch (error) {
+    console.error("[render market api]", error instanceof Error ? error.message : "unknown error");
+    return json({ error: "Market API is temporarily unavailable" }, 502);
+  }
+}
+
+async function handleMe(req: Request) {
+  try {
+    const auth = await getAuthenticatedUser(req);
+    if (!auth.user) return auth.response!;
+    const client = getAdminClient();
+    const user = auth.user;
     let telegramId = String(user.app_metadata?.telegram_id || "").trim();
     if (!/^[0-9]{1,16}$/.test(telegramId)) {
       const { data: link, error: linkError } = await client.from("market_telegram_accounts")
@@ -837,6 +909,14 @@ async function handleRequest(req: Request) {
   if (pathname === "/api/me") {
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     return await handleMe(req);
+  }
+  if (pathname === "/api/bootstrap") {
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return await handleBootstrap(req);
+  }
+  if (pathname === "/api/market") {
+    if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    return await handleMarketApi(req);
   }
   if (pathname !== "/telegram/webhook") {
     if (req.method === "GET" || req.method === "HEAD") return await serveStatic(pathname, req.method);
