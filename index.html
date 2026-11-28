@@ -472,38 +472,101 @@
     function renderProfile() {
       const p = state.profile || {};
       const meta = state.user && state.user.app_metadata || {};
-      const tgId = meta.telegram_id || "—";
-      const photo = p.avatar_url || state.user && state.user.user_metadata.avatar_url;
+      const tgId = (state.roleInfo && state.roleInfo.telegram_id) || meta.telegram_id || "—";
+      const userMeta = state.user && state.user.user_metadata || {};
+      const photo = p.avatar_url || userMeta.avatar_url;
       const avatar = photo ? '<img class="profile-avatar" src="' + escapeHtml(photo) + '" alt="">' : '<div class="profile-avatar">' + escapeHtml(initial()) + '</div>';
+      const adminButton = (state.role === "OWNER" || state.role === "ADMIN")
+        ? '<button id="openAdmin" class="admin-action" type="button">' + (state.role === "OWNER" ? "👑 Панель владельца" : "🛠 Панель администратора") + '</button>'
+        : '';
+      const roleWarning = state.roleError
+        ? '<div class="error-banner">Не удалось подтвердить роль. Административные права отключены до проверки сервером.</div>'
+        : '';
       return '<h1 class="page-title">Профиль</h1><p class="page-sub">Твой аккаунт NFT 𝙺𝚑𝚊𝚖𝚘𝚒</p>' +
         '<div class="profile-card"><div class="profile-main">' + avatar + '<div><div class="profile-name">' + escapeHtml(displayName()) + '</div>' +
         '<div class="profile-handle">' + (p.handle ? "@" + escapeHtml(p.handle) : "Пользователь NFT 𝙺𝚑𝚊𝚖𝚘𝚒") + '</div></div></div>' +
         '<div class="profile-id">Telegram ID: ' + escapeHtml(tgId) + '</div>' +
         '<div class="profile-id">Баланс: ' + priceText(state.wallet && state.wallet.balance || 0,state.wallet && state.wallet.currency_code) + '</div>' +
+        '<div class="role-chip">Роль: ' + escapeHtml(state.role) + '</div>' + roleWarning + adminButton +
         '<button id="logout" class="logout" type="button">Выйти из аккаунта</button></div>';
     }
+
+    function renderAdminPanel() {
+      if (state.role !== "OWNER" && state.role !== "ADMIN") {
+        return emptyState("🔒","Нет доступа","Эта панель доступна только ролям OWNER и ADMIN.");
+      }
+      return '<h1 class="page-title">Администрирование</h1><p class="page-sub">Панель VEXA · ' + escapeHtml(state.role) + '</p>' +
+        '<div class="admin-card"><strong>Сводка платформы</strong><div id="adminStats" class="loading" style="min-height:80px">Загружаем статистику…</div>' +
+        '<button id="adminBack" class="logout" type="button">Вернуться в профиль</button></div>';
+    }
+
+    async function loadAdminOverview() {
+      const target = $("adminStats");
+      if (!target || (state.role !== "OWNER" && state.role !== "ADMIN")) return;
+      try {
+        const response = await fetch("/api/market", {
+          method: "POST",
+          headers: { "content-type": "application/json", "authorization": "Bearer " + state.session.access_token },
+          body: JSON.stringify({ action: "admin_overview" })
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.ok) throw new Error(payload.error || "Не удалось получить статистику");
+        const data = payload.data || {};
+        const rows = [
+          ["users","Пользователи"],["collections","Коллекции"],["gift_types","Типы подарков"],
+          ["variants","Варианты NFT"],["collectibles","NFT у пользователей"],["trades","Сделки"],
+          ["open_orders","Открытые ордера"]
+        ];
+        target.className = "admin-stats";
+        target.innerHTML = rows.map(function(row) {
+          const value = Number(data[row[0]] || 0);
+          return '<div class="admin-stat"><strong>' + escapeHtml(value.toLocaleString("ru-RU")) + '</strong><span>' + escapeHtml(row[1]) + '</span></div>';
+        }).join("");
+      } catch (error) {
+        target.className = "error-banner";
+        target.textContent = error && error.message ? error.message : "Не удалось загрузить административную статистику.";
+        console.error("[VEXA admin overview]", error);
+      }
+    }
+
     function renderTab() {
       const content = $("pageContent");
       if (!content) return;
       renderRewardCard();
-      if (state.tab === "mine") content.innerHTML = renderMine();
-      else if (state.tab === "profile") content.innerHTML = renderProfile();
-      else content.innerHTML = renderGifts();
+      const errorBanner = state.dataError
+        ? '<div class="error-banner">Ошибка загрузки данных с сервера: ' + escapeHtml(state.dataError) + '</div>'
+        : '';
+      if (state.tab === "mine") content.innerHTML = errorBanner + renderMine();
+      else if (state.tab === "profile") content.innerHTML = errorBanner + renderProfile();
+      else if (state.tab === "admin") content.innerHTML = renderAdminPanel();
+      else content.innerHTML = errorBanner + renderGifts();
       document.querySelectorAll(".nav-button").forEach(function(button){
         button.classList.toggle("active",button.dataset.tab===state.tab);
       });
       if (state.tab === "profile") {
         $("logout").addEventListener("click", async function(){
+          haptic();
           await supabase.auth.signOut();
           state.session=null;state.user=null;state.profile=null;state.wallet=null;
+          state.role="USER";state.roleInfo=null;state.roleError=null;state.dataError=null;
           showAuth();
         });
+        const openAdmin = $("openAdmin");
+        if (openAdmin) openAdmin.addEventListener("click", function(){
+          haptic();state.tab="admin";renderTab();
+        });
+      }
+      if (state.tab === "admin") {
+        const back = $("adminBack");
+        if (back) back.addEventListener("click", function(){haptic();state.tab="profile";renderTab();});
+        loadAdminOverview();
       }
       content.querySelectorAll("[data-filter]").forEach(function(button){
-        button.addEventListener("click",function(){state.filter=button.dataset.filter;renderTab();});
+        button.addEventListener("click",function(){haptic();state.filter=button.dataset.filter;renderTab();});
       });
       content.querySelectorAll("[data-gift]").forEach(function(button){
         button.addEventListener("click",function(){
+          haptic();
           const item=state.assets.find(function(x){return x.id===button.dataset.gift;});
           if(!item) return;
           modal(item.name,item.description || "Коллекционный NFT-подарок NFT 𝙺𝚑𝚊𝚖𝚘𝚒.",[{label:"Закрыть"}]);
