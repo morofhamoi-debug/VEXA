@@ -86,6 +86,8 @@ const invariants = [
   [/audience: clientId/, telegramAuthSource, "Telegram OIDC audience must be validated"],
   [/payload\.nonce !== nonce/, telegramAuthSource, "Telegram OIDC nonce must be validated"],
   [/ownerOnlyActions\.has\(action\)/, marketApiSource, "Sensitive market admin actions must require OWNER"],
+  [/body\.restriction_type !== "trading"\) await requireOwner/, marketApiSource, "ADMIN must be limited to setting trading restrictions"],
+  [/type !== "trading"\) await requireOwner/, marketApiSource, "ADMIN must be limited to lifting trading restrictions"],
   [/market_owner_is_authorized/, marketApiSource, "OWNER must be checked by the database-backed server function"],
   [/market_admin_is_authorized/, marketApiSource, "ADMIN must be checked by the database-backed server function"],
   [/market_profiles|market_wallets|market_assets|market_collectibles/, renderSource, "Render bootstrap must read real VEXA data"],
