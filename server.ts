@@ -269,11 +269,14 @@ async function handleMe(req: Request) {
     const client = getAdminClient();
     const user = auth.user;
     let telegramId = normalizeTelegramUserId(user.app_metadata?.telegram_id);
+    let telegramIdSource: "auth_app_metadata" | "telegram_accounts" | "missing" =
+      telegramId ? "auth_app_metadata" : "telegram_accounts";
     if (!telegramId) {
       const { data: link, error: linkError } = await client.from("market_telegram_accounts")
         .select("telegram_id").eq("user_id", user.id).maybeSingle();
       if (linkError) throw linkError;
       telegramId = normalizeTelegramUserId(link?.telegram_id);
+      if (!telegramId) telegramIdSource = "missing";
     }
     const { data: isAdmin, error: roleError } = await client.rpc("market_admin_is_authorized", { p_actor_id: user.id });
     if (roleError) throw roleError;
@@ -293,6 +296,13 @@ async function handleMe(req: Request) {
     }
     return json({
       ok: true, role, refresh_required: refreshRequired,
+      role_source: role === "OWNER" ? "render_owner_id" : role === "ADMIN" ? "admin_membership" : "default_user",
+      role_diagnostics: {
+        owner_id_configured: OWNER_ID_CONFIGURED,
+        telegram_id_linked: !!telegramId,
+        telegram_id_source: telegramIdSource,
+        owner_id_match: role === "OWNER",
+      },
       permissions: { admin: role === "OWNER" || role === "ADMIN", owner: role === "OWNER" },
       user: {
         id: user.id, telegram_id: telegramId || null,
