@@ -391,25 +391,30 @@
     }
 
     async function loadUserData() {
-      if (!supabase || !state.user) return;
-      const user = state.user;
-      const results = await Promise.all([
-        supabase.from("market_profiles").select("id,handle,display_name,avatar_url,bio").eq("id",user.id).maybeSingle(),
-        supabase.from("market_wallets").select("balance,currency_code").eq("user_id",user.id).maybeSingle(),
-        supabase.from("market_assets").select("id,name,description,image_url,rarity,initial_price").eq("status","published").order("published_at",{ascending:false}).limit(60),
-        supabase.from("market_collections").select("id,name,description,cover_url").eq("status","published").order("created_at",{ascending:false}).limit(40),
-        supabase.from("market_collectibles").select("id,serial_number,minted_at,asset_id").eq("owner_id",user.id).order("minted_at",{ascending:false}).limit(100)
-      ]);
-      state.profile = results[0].data || null;
-      state.wallet = results[1].data || null;
-      state.assets = results[2].data || [];
-      state.collections = results[3].data || [];
-      state.mine = results[4].data || [];
-      if (results[0].error) console.warn("market_profiles",results[0].error);
-      if (results[1].error) console.warn("market_wallets",results[1].error);
-      if (results[2].error) console.warn("market_assets",results[2].error);
-      if (results[3].error) console.warn("market_collections",results[3].error);
-      if (results[4].error) console.warn("market_collectibles",results[4].error);
+      if (!state.user || !state.session || !state.session.access_token) return;
+      state.dataError = null;
+      try {
+        const response = await fetch("/api/bootstrap", {
+          method: "GET",
+          headers: { "authorization": "Bearer " + state.session.access_token, "accept": "application/json" },
+          cache: "no-store"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.ok) throw new Error(payload.error || "Не удалось загрузить данные аккаунта");
+        state.profile = payload.profile || null;
+        state.wallet = payload.wallet || null;
+        state.assets = Array.isArray(payload.assets) ? payload.assets : [];
+        state.collections = Array.isArray(payload.collections) ? payload.collections : [];
+        state.mine = Array.isArray(payload.mine) ? payload.mine : [];
+      } catch (error) {
+        state.dataError = error && error.message ? error.message : "Не удалось загрузить данные аккаунта";
+        state.profile = null;
+        state.wallet = null;
+        state.assets = [];
+        state.collections = [];
+        state.mine = [];
+        console.error("[VEXA bootstrap]", error);
+      }
       $("headerAvatar").innerHTML = state.profile && state.profile.avatar_url
         ? '<img class="avatar" src="' + escapeHtml(state.profile.avatar_url) + '" alt="">'
         : escapeHtml(initial());
