@@ -50,7 +50,43 @@ for (const path of files) {
   }
 }
 
-console.log("Checked " + checked + " JavaScript source block(s).");
+const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSource] = await Promise.all([
+  readFile(new URL("../index.html", import.meta.url), "utf8"),
+  readFile(new URL("../server.ts", import.meta.url), "utf8"),
+  readFile(new URL("../supabase/functions/telegram-auth/index.ts", import.meta.url), "utf8"),
+  readFile(new URL("../supabase/functions/market-api/index.ts", import.meta.url), "utf8"),
+  readFile(new URL("../config.js", import.meta.url), "utf8"),
+]);
+
+const invariants = [
+  [/scope:\\s*\\[\\s*["']openid["']\\s*,\\s*["']profile["']\\s*\\]/, indexSource, "Telegram website login must request openid + profile"],
+  [/fetch\\("\/api\/bootstrap"/, indexSource, "Mini App account data must load through Render"],
+  [/fetch\\("\/api\/auth\/telegram-oidc"/, indexSource, "Website Telegram ID token must go to Render"],
+  [/const OWNER_ID = \\(process\\.env\\.OWNER_ID \\|\\| process\\.env\\.BOT_OWNER_ID \\|\\| ""\\)\\.trim\\(\\)/, renderSource, "Render must use OWNER_ID with a legacy fallback"],
+  [/pathname === "\/api\/me"/, renderSource, "Render must expose the authenticated role resolver"],
+  [/telegramId === OWNER_ID/, renderSource, "Render OWNER must be resolved from verified Telegram ID"],
+  [/issuer: "https:\/\/oauth\\.telegram\\.org"/, telegramAuthSource, "Telegram OIDC issuer must be validated"],
+  [/audience: clientId/, telegramAuthSource, "Telegram OIDC audience must be validated"],
+  [/payload\\.nonce !== nonce/, telegramAuthSource, "Telegram OIDC nonce must be validated"],
+  [/ownerOnlyActions\\.has\\(action\\)/, marketApiSource, "Sensitive market admin actions must require OWNER"],
+  [/market_owner_is_authorized/, marketApiSource, "OWNER must be checked by the database-backed server function"],
+  [/market_admin_is_authorized/, marketApiSource, "ADMIN must be checked by the database-backed server function"],
+  [/market_profiles|market_wallets|market_assets|market_collectibles/, renderSource, "Render bootstrap must read real VEXA data"],
+];
+
+for (const [pattern, source, message] of invariants) {
+  if (!pattern.test(source)) failures.push("Invariant failed: " + message);
+}
+
+if (/service_role|SUPABASE_SERVICE_ROLE_KEY|sb_secret_/i.test(configSource)) {
+  failures.push("config.js contains a server-side Supabase secret");
+}
+
+if (/supabase\\.from\\(/.test(indexSource)) {
+  failures.push("index.html must not query marketplace tables directly from the browser");
+}
+
+console.log("Checked " + checked + " JavaScript source block(s) and " + invariants.length + " architecture/security invariants.");
 if (failures.length) {
   for (const failure of failures) console.error("FAIL " + failure);
   process.exitCode = 1;
