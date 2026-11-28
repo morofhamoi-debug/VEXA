@@ -12,6 +12,8 @@ try {
   // Keep the explicit service-role variable as a fallback.
 }
 const MINI_APP_URL = Deno.env.get("MINI_APP_URL") || "";
+const BOT_OWNER_ID = (Deno.env.get("BOT_OWNER_ID") || "").trim();
+const BOT_OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(BOT_OWNER_ID);
 const TG_API = "https://api.telegram.org/bot" + BOT_TOKEN + "/";
 let admin: any = null;
 
@@ -61,7 +63,7 @@ function miniUrl(assetId?: string, collectibleId?: string) {
   }
 }
 
-function homeKeyboard() {
+function homeKeyboard(isOwner = false) {
   const rows: unknown[][] = [
     [
       { text: "🎁 Мои NFT", callback_data: "my_nfts" },
@@ -78,6 +80,7 @@ function homeKeyboard() {
   ];
   const app = miniUrl();
   if (app) rows.push([{ text: "Открыть Mini App", web_app: { url: app } }]);
+  if (isOwner) rows.push([{ text: "👑 Панель владельца", callback_data: "owner:panel" }]);
   rows.push([{ text: "ℹ️ Помощь", callback_data: "help" }]);
   return rows;
 }
@@ -222,25 +225,37 @@ async function ensureUser(from: any) {
   }, { onConflict: "telegram_id" });
   if (mappingError) throw mappingError;
 
-  return { id: authUser.id, telegramId, firstName, displayName, username };
+  return {
+    id: authUser.id,
+    telegramId,
+    firstName,
+    displayName,
+    username,
+    isOwner: BOT_OWNER_ID_CONFIGURED && telegramId === BOT_OWNER_ID,
+  };
 }
 
 async function sendHome(chatId: number, user: any) {
+  const commands: Array<{ command: string; description: string }> = [
+    { command: "start", description: "Главное меню" },
+    { command: "balance", description: "Мой баланс" },
+    { command: "nft", description: "Мои NFT" },
+    { command: "market", description: "Маркетплейс" },
+    { command: "orders", description: "Мои ордера" },
+    { command: "bonus", description: "Бонус за подписку" },
+    { command: "id", description: "Мой Telegram ID" },
+    { command: "help", description: "Помощь" },
+  ];
+  if (user.isOwner) commands.push({ command: "owner", description: "Панель владельца" });
   await tg("setMyCommands", {
-    commands: [
-      { command: "start", description: "Главное меню" },
-      { command: "balance", description: "Мой баланс" },
-      { command: "nft", description: "Мои NFT" },
-      { command: "market", description: "Маркетплейс" },
-      { command: "orders", description: "Мои ордера" },
-      { command: "bonus", description: "Бонус за подписку" },
-      { command: "help", description: "Помощь" },
-    ],
+    scope: { type: "chat", chat_id: chatId },
+    commands,
   }).catch(() => null);
 
   const greeting = "Привет, <b>" + html(user.firstName) + "</b>!\n\n" +
     "Добро пожаловать в <b>NFT 𝙺𝚑𝚊𝚖𝚘𝚒</b>.\n" +
-    "Управляй балансом, NFT и ордерами прямо здесь — Mini App открывать необязательно.";
+    "Управляй балансом, NFT и ордерами прямо здесь — Mini App открывать необязательно." +
+    (user.isOwner ? "\n\n👑 <b>Распознан владелец бота.</b>" : "");
   const logo = MINI_APP_URL ? new URL("KH.JPEG", MINI_APP_URL).toString() : "";
   if (logo) {
     try {
@@ -249,14 +264,14 @@ async function sendHome(chatId: number, user: any) {
         photo: logo,
         caption: greeting,
         parse_mode: "HTML",
-        reply_markup: { inline_keyboard: homeKeyboard() },
+        reply_markup: { inline_keyboard: homeKeyboard(user.isOwner) },
       });
       return;
     } catch (error) {
       console.warn("[khamoi bot logo fallback]", error);
     }
   }
-  await sendMessage(chatId, greeting, homeKeyboard());
+  await sendMessage(chatId, greeting, homeKeyboard(user.isOwner));
 }
 
 async function showBalance(chatId: number, user: any) {
@@ -390,6 +405,111 @@ async function showOrders(chatId: number, user: any) {
   keyboard.push([{ text: "← Меню", callback_data: "home" }]);
   await sendMessage(chatId, "<b>📋 Твои открытые ордера</b>\nНажми на ордер, чтобы отменить его и освободить зарезервированный баланс.",
     keyboard);
+}
+
+async function countRows(table: string, filter?: { column: string; value: string }): Promise<number | null> {
+  let query = admin.from(table).select("*", { count: "exact", head: true });
+  if (filter) query = query.eq(filter.column, filter.value);
+  const { count, error } = await query;
+  if (error) {
+    console.warn("[khamoi owner stats]", table, error);
+    return null;
+  }
+  return Number(count || 0);
+}
+
+function ownerOnly(user: any) {
+  return BOT_OWNER_ID_CONFIGURED && user?.isOwner === true &&
+    String(user.telegramId) === BOT_OWNER_ID;
+}
+
+async function showOwnerPanel(chatId: number, user: any) {
+  if (!ownerOnly(user)) {
+    await sendMessage(chatId, "⛔ Эта панель доступна только владельцу бота.");
+    return;
+  }
+  await sendMessage(chatId,
+    "<b>👑 Панель владельца NFT 𝙺𝚑𝚊𝚖𝚘𝚒</b>\n\n" +
+    "Статус: <b>OWNER — подтверждён</b>\n" +
+    "Имя: <b>" + html(user.displayName || user.firstName) + "</b>\n" +
+    "Telegram ID: <code>" + html(user.telegramId) + "</code>\n\n" +
+    "Здесь доступны системная проверка и сводная статистика платформы.",
+    [
+      [
+        { text: "📊 Статистика", callback_data: "owner:stats" },
+        { text: "🩺 Состояние бота", callback_data: "owner:health" },
+      ],
+      [{ text: "↻ Обновить панель", callback_data: "owner:panel" }],
+      [{ text: "← Главное меню", callback_data: "home" }],
+    ]);
+}
+
+async function showOwnerStats(chatId: number, user: any) {
+  if (!ownerOnly(user)) {
+    await sendMessage(chatId, "⛔ Недостаточно прав.");
+    return;
+  }
+  const [profiles, wallets, assets, collectibles, openOrders, telegramLinks] = await Promise.all([
+    countRows("market_profiles"),
+    countRows("market_wallets"),
+    countRows("market_assets"),
+    countRows("market_collectibles"),
+    countRows("market_orders", { column: "status", value: "open" }),
+    countRows("market_telegram_accounts"),
+  ]);
+  const fmt = (value: number | null) => value === null ? "недоступно" : value.toLocaleString("ru-RU");
+  await sendMessage(chatId,
+    "<b>📊 Статистика платформы</b>\n\n" +
+    "Профили пользователей: <b>" + fmt(profiles) + "</b>\n" +
+    "Кошельки: <b>" + fmt(wallets) + "</b>\n" +
+    "NFT в каталоге: <b>" + fmt(assets) + "</b>\n" +
+    "NFT у пользователей: <b>" + fmt(collectibles) + "</b>\n" +
+    "Открытые ордера: <b>" + fmt(openOrders) + "</b>\n" +
+    "Связанные Telegram-аккаунты: <b>" + fmt(telegramLinks) + "</b>",
+    [
+      [{ text: "↻ Обновить", callback_data: "owner:stats" }],
+      [{ text: "← Панель владельца", callback_data: "owner:panel" }],
+    ]);
+}
+
+async function showOwnerHealth(chatId: number, user: any) {
+  if (!ownerOnly(user)) {
+    await sendMessage(chatId, "⛔ Недостаточно прав.");
+    return;
+  }
+  const webhook = BOT_TOKEN ? await tg("getWebhookInfo").catch(() => null) : null;
+  const botInfo = BOT_TOKEN ? await tg("getMe").catch(() => null) : null;
+  const expectedWebhook = SUPABASE_URL + "/functions/v1/khamoi-bot";
+  const webhookUrl = String(webhook?.url || "");
+  const webhookState = !webhook
+    ? "не удалось получить"
+    : webhookUrl === expectedWebhook
+      ? "подключён к Supabase"
+      : webhookUrl
+        ? "установлен другой адрес"
+        : "не установлен";
+  const lines = [
+    "Telegram Bot Token: " + (BOT_TOKEN ? "✅" : "❌"),
+    "Webhook Secret: " + (WEBHOOK_SECRET ? "✅" : "❌"),
+    "BOT_OWNER_ID: " + (BOT_OWNER_ID_CONFIGURED ? "✅" : "❌"),
+    "Supabase service key: " + (SERVICE_KEY ? "✅" : "❌"),
+    "Mini App URL: " + (MINI_APP_URL ? "✅" : "❌"),
+  ];
+  const pending = webhook ? Number(webhook.pending_update_count || 0) : null;
+  const lastError = webhook?.last_error_message
+    ? "\nПоследняя ошибка Telegram: <code>" + html(String(webhook.last_error_message).slice(0, 250)) + "</code>"
+    : "";
+  await sendMessage(chatId,
+    "<b>🩺 Состояние бота</b>\n\n" +
+    lines.join("\n") + "\n\n" +
+    "Webhook: <b>" + html(webhookState) + "</b>\n" +
+    "Ожидающие обновления: <b>" + (pending === null ? "—" : String(pending)) + "</b>\n" +
+    "Бот: <b>" + html(botInfo?.username ? "@" + botInfo.username : "не удалось определить") + "</b>" +
+    lastError,
+    [
+      [{ text: "↻ Проверить снова", callback_data: "owner:health" }],
+      [{ text: "← Панель владельца", callback_data: "owner:panel" }],
+    ]);
 }
 
 async function membership(telegramId: string) {
@@ -531,6 +651,14 @@ async function handleCallback(query: any, user: any) {
   const data = String(query.data || "");
   await tg("answerCallbackQuery", { callback_query_id: query.id }).catch(() => null);
 
+  if (data.startsWith("owner:")) {
+    if (!ownerOnly(user)) return await sendMessage(chatId, "⛔ Эта команда доступна только владельцу бота.");
+    if (data === "owner:panel") return await showOwnerPanel(chatId, user);
+    if (data === "owner:stats") return await showOwnerStats(chatId, user);
+    if (data === "owner:health") return await showOwnerHealth(chatId, user);
+    return;
+  }
+
   if (data === "home") return await sendHome(chatId, user);
   if (data === "balance") return await showBalance(chatId, user);
   if (data === "my_nfts") return await showMyNFTs(chatId, user);
@@ -563,6 +691,20 @@ async function processMessage(message: any, user: any) {
   if (!chat || chat.type !== "private") return;
   const chatId = chat.id;
   const text = String(message.text || "").trim();
+  const command = (text.split(/\s+/, 1)[0] || "").split("@")[0].toLowerCase();
+
+  if (command === "/id") {
+    return await sendMessage(chatId,
+      "Твой Telegram ID: <code>" + html(user.telegramId) + "</code>\n" +
+      "Для владельца в Supabase используется секрет <code>BOT_OWNER_ID</code>.");
+  }
+  if (command === "/owner" || command === "/admin") {
+    if (!ownerOnly(user)) {
+      return await sendMessage(chatId, "⛔ Доступ закрыт. Эта команда доступна только владельцу бота.");
+    }
+    return await showOwnerPanel(chatId, user);
+  }
+
   if (text.startsWith("/cancel")) {
     await admin.from("market_telegram_bot_sessions").delete().eq("telegram_id", user.telegramId);
     return await sendMessage(chatId, "Действие отменено.", [[{ text: "← Меню", callback_data: "home" }]]);
@@ -592,7 +734,8 @@ Deno.serve(async (req: Request) => {
       telegram_bot_token: !!BOT_TOKEN,
       telegram_webhook_secret: !!WEBHOOK_SECRET,
       supabase_service_key: !!SERVICE_KEY,
-      mini_app_url: !!MINI_APP_URL
+      mini_app_url: !!MINI_APP_URL,
+      bot_owner_id_configured: BOT_OWNER_ID_CONFIGURED
     }
   });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
