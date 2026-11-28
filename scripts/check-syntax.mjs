@@ -112,6 +112,18 @@ if (/supabase\.from\(/.test(indexSource)) {
   failures.push("index.html must not query marketplace tables directly from the browser");
 }
 
+if (/catch\\s*\\([^)]*\\)\\s*\\{\\s*\\}/.test(indexSource)) {
+  failures.push("index.html contains an empty catch block");
+}
+
+if (/\\.catch\\(\\(\\)\\s*=>\\s*null\\)/.test(renderSource)) {
+  failures.push("server.ts contains an unlogged catch that discards an error");
+}
+
+if (/\\.catch\\(\\(\\)\\s*=>\\s*null\\)/.test(botSource)) {
+  failures.push("khamoi-bot contains an unlogged catch that discards an error");
+}
+
 console.log("Checked " + checked + " JavaScript source block(s) and " + invariants.length + " architecture/security invariants.");
 if (failures.length) {
   for (const failure of failures) console.error("FAIL " + failure);
