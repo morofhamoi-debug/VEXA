@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.95.0";
+import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.2.18";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -115,57 +116,79 @@ async function verifyInitData(raw: string, botToken: string) {
   };
 }
 
-async function verifyLoginWidgetData(input: unknown, botToken: string) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("Invalid Telegram login data");
-  }
-  const data = input as Record<string, unknown>;
-  const values = new Map<string, string>();
-  for (const [key, value] of Object.entries(data)) {
-    if (typeof value !== "string" && typeof value !== "number") {
-      throw new Error("Invalid Telegram login data");
-    }
-    values.set(key, String(value));
-  }
+const TELEGRAM_OIDC_JWKS = createRemoteJWKSet(
+  new URL("https://oauth.telegram.org/.well-known/jwks.json"),
+);
 
-  const suppliedHash = hexToBytes(values.get("hash") || "");
-  const authDate = Number(values.get("auth_date"));
+async function sha256Hex(value: string) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyTelegramOidc(
+  idToken: string,
+  nonce: string,
+  clientId: string,
+  admin: any,
+) {
+  if (!idToken || idToken.length > 16_384 || !nonce || nonce.length < 32 || nonce.length > 128) {
+    throw new Error("Invalid Telegram OIDC response");
+  }
+  if (!/^\\d+$/.test(clientId)) throw new Error("Telegram Login is not configured");
+
+  const { payload } = await jwtVerify(idToken, TELEGRAM_OIDC_JWKS, {
+    issuer: "https://oauth.telegram.org",
+    audience: clientId,
+    algorithms: ["RS256"],
+    clockTolerance: 5,
+  });
+
+  if (payload.nonce !== nonce) throw new Error("Telegram login nonce mismatch");
   const now = Math.floor(Date.now() / 1000);
-  if (!suppliedHash || !Number.isSafeInteger(authDate) ||
-      authDate > now + 60 || now - authDate > 15 * 60) {
-    throw new Error("Telegram login data expired");
+  const issuedAt = Number(payload.iat || 0);
+  if (!Number.isSafeInteger(issuedAt) || issuedAt > now + 60 || now - issuedAt > 15 * 60) {
+    throw new Error("Telegram login session expired");
   }
 
-  const checkString = [...values.entries()]
-    .filter(([key]) => key !== "hash")
-    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-    .map(([key, value]) => `${key}=${value}`)
-    .join("\n");
-
-  // Telegram Login Widget: HMAC key is SHA256(bot_token).
-  const secretKey = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(botToken)));
-  const expectedHash = await hmacSha256(secretKey, checkString);
-  if (!constantTimeEqual(expectedHash, suppliedHash)) {
-    throw new Error("Telegram login signature is invalid");
-  }
-
-  const telegramId = Number(values.get("id"));
+  const telegramId = Number(payload.id);
   if (!Number.isSafeInteger(telegramId) || telegramId <= 0 ||
-      telegramId > 4_503_599_627_370_495) {
+      telegramId > 4_503_599_627_370_495 || typeof payload.sub !== "string" || !payload.sub) {
     throw new Error("Telegram user ID is invalid");
   }
-  const firstName = String(values.get("first_name") || "").trim().slice(0, 64);
-  const lastName = String(values.get("last_name") || "").trim().slice(0, 64);
+
+  const nonceHash = await sha256Hex(nonce);
+  const { data: nonceRecord, error: nonceError } = await admin
+    .from("market_telegram_oidc_nonces")
+    .delete()
+    .eq("nonce_hash", nonceHash)
+    .gt("expires_at", new Date().toISOString())
+    .select("nonce_hash")
+    .maybeSingle();
+  if (nonceError) throw nonceError;
+  if (!nonceRecord) throw new Error("Telegram login nonce was already used or expired");
+
+  const authHash = await sha256Hex(idToken);
+  const { error: replayError } = await admin.from("market_telegram_auth_nonces").insert({
+    auth_hash: authHash,
+    expires_at: new Date((Number(payload.exp) || now + 300) * 1000).toISOString(),
+  });
+  if (replayError?.code === "23505") throw new Error("Telegram login token was already used");
+  if (replayError) throw replayError;
+
+  const firstName = String(payload.given_name || payload.name || "").trim().slice(0, 64);
+  const lastName = String(payload.family_name || "").trim().slice(0, 64);
   if (!firstName) throw new Error("Telegram account has no first name");
-  const rawUsername = values.get("username") || "";
+  const rawUsername = String(payload.preferred_username || "");
   const username = /^[A-Za-z0-9_]{5,32}$/.test(rawUsername) ? rawUsername : null;
 
   let photoUrl: string | null = null;
-  const rawPhoto = values.get("photo_url") || "";
-  if (rawPhoto && rawPhoto.length <= 2048) {
+  if (typeof payload.picture === "string" && payload.picture.length <= 2048) {
     try {
-      const url = new URL(rawPhoto);
-      if (url.protocol === "https:" && url.hostname === "t.me") photoUrl = url.toString();
+      const picture = new URL(payload.picture);
+      if (picture.protocol === "https:" &&
+          (picture.hostname === "t.me" || picture.hostname.endsWith(".telesco.pe"))) {
+        photoUrl = picture.toString();
+      }
     } catch {
       photoUrl = null;
     }
@@ -178,8 +201,8 @@ async function verifyLoginWidgetData(input: unknown, botToken: string) {
     lastName,
     photoUrl,
     displayName: [firstName, lastName].filter(Boolean).join(" ").slice(0, 60),
-    authHash: (values.get("hash") || "").toLowerCase(),
-    authDate,
+    authHash,
+    authDate: issuedAt,
   };
 }
 
@@ -206,13 +229,18 @@ Deno.serve(async (req: Request) => {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return json({ error: "Invalid Telegram authentication payload" }, 400);
     }
-    const telegram = body.widget_data
-      ? await verifyLoginWidgetData(body.widget_data, botToken)
-      : await verifyInitData(typeof body.init_data === "string" ? body.init_data : "", botToken);
 
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    const telegram = typeof body.id_token === "string"
+      ? await verifyTelegramOidc(
+        body.id_token,
+        String(body.nonce || ""),
+        Deno.env.get("TELEGRAM_LOGIN_CLIENT_ID") || "",
+        admin,
+      )
+      : await verifyInitData(typeof body.init_data === "string" ? body.init_data : "", botToken);
 
     // Remove expired hashes occasionally, then atomically claim this signed
     // initData hash. The unique key rejects replayed Telegram launch payloads.
@@ -422,9 +450,11 @@ Deno.serve(async (req: Request) => {
       "Telegram user data is missing",
       "Telegram user ID is invalid",
       "Telegram account has no first name",
-      "Invalid Telegram login data",
-      "Telegram login signature is invalid",
-      "Telegram login data expired",
+      "Invalid Telegram OIDC response",
+      "Telegram Login is not configured",
+      "Telegram login nonce mismatch",
+      "Telegram login session expired",
+      "Telegram login nonce was already used or expired",
     ].includes(message);
     const replayFailure = message === "Telegram session was already used. Reopen the Mini App from Telegram.";
     const safeMessage = authFailure || replayFailure ? message : "Unable to sign in with Telegram";
