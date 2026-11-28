@@ -277,7 +277,7 @@ async function sendHome(chatId: number, user: any) {
       });
       return;
     } catch (error) {
-      console.warn("[khamoi bot logo fallback]", error);
+      console.warn("[khamoi bot logo fallback]", error instanceof Error ? error.name : "UnknownError");
     }
   }
   await sendMessage(chatId, greeting, homeKeyboard(user.isOwner));
@@ -421,7 +421,7 @@ async function countRows(table: string, filter?: { column: string; value: string
   if (filter) query = query.eq(filter.column, filter.value);
   const { count, error } = await query;
   if (error) {
-    console.warn("[khamoi owner stats]", table, error);
+    console.warn("[khamoi owner stats]", table, { code: typeof (error as any)?.code === "string" ? (error as any).code : undefined });
     return null;
   }
   return Number(count || 0);
@@ -783,7 +783,7 @@ Deno.serve(async (req: Request) => {
     .insert({ update_id: updateId });
   if (dedupeError?.code === "23505") return json({ ok: true, duplicate: true });
   if (dedupeError) {
-    console.error("[khamoi bot deduplication]", dedupeError);
+    console.error("[khamoi bot deduplication]", { code: typeof dedupeError.code === "string" ? dedupeError.code : "UNKNOWN" });
     return json({ error: "Could not register update" }, 500);
   }
 
@@ -798,13 +798,13 @@ Deno.serve(async (req: Request) => {
     }
     return json({ ok: true });
   } catch (error) {
-    console.error("[khamoi bot update]", error);
+    console.error("[khamoi bot update]", { name: error instanceof Error ? error.name : "UnknownError", code: typeof (error as any)?.code === "string" ? (error as any).code : undefined });
     // Keep the webhook acknowledged: the action error is sent to the user
     // where possible and must not replay non-idempotent market orders.
     const chatId = body?.message?.chat?.id || body?.callback_query?.message?.chat?.id;
     if (chatId) {
-      await sendMessage(chatId, "Не удалось выполнить действие: " +
-        html(error instanceof Error ? error.message : "неизвестная ошибка")).catch((sendError) => { logTelegramFailure("sendFailureNotice", sendError); return null; });
+      await sendMessage(chatId, "Не удалось выполнить действие из-за технической ошибки. Попробуй ещё раз позже.")
+        .catch((sendError) => { logTelegramFailure("sendFailureNotice", sendError); return null; });
     }
     return json({ ok: true, handled_with_error: true });
   }
