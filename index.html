@@ -183,10 +183,14 @@
 
     async function signInTelegram() {
       if (!tg || !tg.initData) {
+        const botUrl = String(CFG.TELEGRAM_BOT_URL || "").trim();
+        const actions = botUrl
+          ? [{label:"Открыть бота",onClick:function(){window.open(botUrl,"_blank","noopener");}},{label:"Понятно"}]
+          : [{label:"Понятно"}];
         modal(
           "Войдите через Telegram",
           "Чтобы создать аккаунт автоматически, откройте бота VEXA в Telegram и запустите Mini App. Через обычный сайт Telegram-авторизация не выполняется.",
-          [{label:"Понятно"}]
+          actions
         );
         return;
       }
@@ -285,7 +289,7 @@
       const byId = new Map(state.assets.map(function(asset){ return [asset.id,asset]; }));
       const cards = state.mine.map(function(item){
         const asset = byId.get(item.asset_id) || {};
-        return giftCard({id:item.id,name:asset.name || "NFT-подарок",description:asset.description,image_url:asset.image_url,rarity:asset.rarity,initial_price:asset.initial_price});
+        return giftCard({id:asset.id || item.asset_id,name:asset.name || "NFT-подарок",description:asset.description,image_url:asset.image_url,rarity:asset.rarity,initial_price:asset.initial_price});
       }).join("");
       return html + '<div class="gift-grid">' + cards + '</div>';
     }
