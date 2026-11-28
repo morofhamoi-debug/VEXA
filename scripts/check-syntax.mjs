@@ -59,7 +59,7 @@ const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSou
 ]);
 
 const invariants = [
-  [/scope:\s*\[\s*["']openid["']\s*,\s*["']profile["']\s*\]/, indexSource, "Telegram website login must request openid + profile"],
+  [/scope:\s*\[\s*["']profile["']\s*\]/, indexSource, "Telegram Login SDK must use supported profile scope"],
   [/fetch\("\/api\/bootstrap"/, indexSource, "Mini App account data must load through Render"],
   [/fetch\("\/api\/auth\/telegram-oidc"/, indexSource, "Website Telegram ID token must go to Render"],
   [/const OWNER_ID = \(process\.env\.OWNER_ID \|\| process\.env\.BOT_OWNER_ID \|\| ""\)\.trim\(\)/, renderSource, "Render must use OWNER_ID with a legacy fallback"],
