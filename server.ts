@@ -31,8 +31,8 @@ const TELEGRAM_WEBHOOK_URL_VALID = (() => {
   }
 })();
 const TELEGRAM_LOGIN_CLIENT_ID = (process.env.TELEGRAM_LOGIN_CLIENT_ID || "").trim();
-const OWNER_ID = (process.env.OWNER_ID || process.env.BOT_OWNER_ID || "").trim();
-const OWNER_ID_SOURCE = process.env.OWNER_ID?.trim() ? "OWNER_ID" : process.env.BOT_OWNER_ID?.trim() ? "BOT_OWNER_ID (legacy)" : "not configured";
+const OWNER_ID = (process.env.OWNER_ID || "").trim();
+const OWNER_ID_SOURCE = process.env.OWNER_ID?.trim() ? "OWNER_ID" : "not configured";
 const OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(OWNER_ID);
 const ROOT_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const TG_API = "https://api.telegram.org/bot" + BOT_TOKEN + "/";
