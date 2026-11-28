@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { normalizeTelegramUserId, resolveVexaRole } from "./lib/roles.mjs";
 
 const JSON_HEADERS = { "content-type": "application/json" };
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
@@ -267,17 +268,21 @@ async function handleMe(req: Request) {
     if (!auth.user) return auth.response!;
     const client = getAdminClient();
     const user = auth.user;
-    let telegramId = String(user.app_metadata?.telegram_id || "").trim();
-    if (!/^[0-9]{1,16}$/.test(telegramId)) {
+    let telegramId = normalizeTelegramUserId(user.app_metadata?.telegram_id);
+    if (!telegramId) {
       const { data: link, error: linkError } = await client.from("market_telegram_accounts")
         .select("telegram_id").eq("user_id", user.id).maybeSingle();
       if (linkError) throw linkError;
-      telegramId = String(link?.telegram_id || "").trim();
+      telegramId = normalizeTelegramUserId(link?.telegram_id);
     }
-    const isOwner = OWNER_ID_CONFIGURED && telegramId === OWNER_ID;
     const { data: isAdmin, error: roleError } = await client.rpc("market_admin_is_authorized", { p_actor_id: user.id });
     if (roleError) throw roleError;
-    const role = isOwner ? "OWNER" : isAdmin === true ? "ADMIN" : "USER";
+    const role = resolveVexaRole({
+      telegramId,
+      ownerId: OWNER_ID,
+      ownerIdConfigured: OWNER_ID_CONFIGURED,
+      isAdmin: isAdmin === true,
+    });
     const currentMetadata = user.app_metadata || {};
     const refreshRequired = currentMetadata.vexa_role !== role;
     if (refreshRequired) {
@@ -366,8 +371,8 @@ function homeKeyboard(isOwner = false) {
 }
 
 async function ensureUser(from: any) {
-  const telegramId = String(from?.id || "");
-  if (!/^[0-9]{1,16}$/.test(telegramId)) throw new Error("Invalid Telegram user");
+  const telegramId = normalizeTelegramUserId(from?.id);
+  if (!telegramId) throw new Error("Invalid Telegram user");
   const firstName = String(from.first_name || "Пользователь").trim().slice(0, 64) || "Пользователь";
   const lastName = String(from.last_name || "").trim().slice(0, 64);
   const username = typeof from.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(from.username)
@@ -511,7 +516,7 @@ async function ensureUser(from: any) {
     firstName,
     displayName,
     username,
-    isOwner: OWNER_ID_CONFIGURED && telegramId === OWNER_ID,
+    isOwner: resolveVexaRole({ telegramId, ownerId: OWNER_ID, ownerIdConfigured: OWNER_ID_CONFIGURED }) === "OWNER",
   };
 }
 
