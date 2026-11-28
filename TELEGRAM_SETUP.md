@@ -100,6 +100,18 @@ The Telegram login nonce table market_telegram_oidc_nonces has RLS enabled, no c
 
 The deployed functions are tracked in this repository under supabase/functions/. Do not put the bot token, Client Secret or service-role key in config.js, browser code, or GitHub.
 
+## Legacy pages and schema boundary
+
+The following files belong to an older seller/PVZ/e-commerce prototype, not to the current NFT marketplace:
+
+- marketplace.html — its current API provider is configured with empty Supabase credentials and therefore selects browser-local storage mode; the legacy admin screen is disabled.
+- seller.html — seller/POS prototype backed by IndexedDB/localStorage; the source itself labels its HTTP backend contracts as inactive.
+- pvz.html — browser-local storage prototype; it has no Supabase/Render API calls.
+- is/seller.js. — orphaned legacy integration file; seller.html does not load it.
+- supabase/schema.sql and supabase/002_seller_rpc.sql — legacy profiles/sellers/products/orders schema and RPCs. They are explicitly marked as separate from the NFT production schema.
+
+Do not treat data in those pages as production data. Do not run the legacy schema against the current NFT Supabase project. A separate migration and backend integration is required before those modules can be considered production-ready.
+
 ## Operational notes
 
 - Use a Render Web Service, not a Static Site or Background Worker.
