@@ -36,6 +36,9 @@ const OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(OWNER_ID);
 const ROOT_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const TG_API = "https://api.telegram.org/bot" + BOT_TOKEN + "/";
 let admin: any = null;
+let webhookRegistrationState: "pending" | "registered" | "failed" | "skipped" = "pending";
+let webhookLastCheckedAt: string | null = null;
+let webhookLastErrorCode: string | null = null;
 
 const STATIC_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -1018,7 +1021,10 @@ async function handleRequest(req: Request) {
         supabase_service_key: !!SERVICE_KEY, mini_app_url: !!MINI_APP_URL,
         telegram_login_client_id_configured: /^\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID),
         owner_id_configured: OWNER_ID_CONFIGURED, owner_id_source: OWNER_ID_SOURCE,
-        render_webhook_url_configured: !!TELEGRAM_WEBHOOK_URL
+        render_webhook_url_configured: !!TELEGRAM_WEBHOOK_URL,
+        telegram_webhook_state: webhookRegistrationState,
+        telegram_webhook_checked_at: webhookLastCheckedAt,
+        telegram_webhook_error_code: webhookLastErrorCode
       }
     }, 200, { "cache-control": "no-store" });
   }
@@ -1071,7 +1077,7 @@ async function handleRequest(req: Request) {
   // Protected setup action. It can register the Render webhook manually if needed.
   if (body?.setup_webhook === true) {
     if (req.headers.get("x-setup-secret") !== WEBHOOK_SECRET) return json({ error: "Unauthorized setup request" }, 401);
-    if (!TELEGRAM_WEBHOOK_URL) return json({ error: "RENDER_EXTERNAL_URL or TELEGRAM_WEBHOOK_URL is not configured" }, 503);
+    if (!TELEGRAM_WEBHOOK_URL_VALID) return json({ error: "A valid HTTPS Render webhook URL is not configured" }, 503);
     const webhookUrl = TELEGRAM_WEBHOOK_URL;
     const result = await tg("setWebhook", {
       url: webhookUrl,
@@ -1079,7 +1085,12 @@ async function handleRequest(req: Request) {
       allowed_updates: ["message", "callback_query"],
       drop_pending_updates: false,
     });
-    return json({ ok: true, webhook_set: result === true });
+    const webhook = await tg("getWebhookInfo");
+    const verified = result === true && webhook?.url === webhookUrl;
+    webhookRegistrationState = verified ? "registered" : "failed";
+    webhookLastCheckedAt = new Date().toISOString();
+    webhookLastErrorCode = verified ? null : "WEBHOOK_URL_MISMATCH";
+    return json({ ok: verified, webhook_set: result === true, webhook_verified: verified });
   }
 
   if (!WEBHOOK_SECRET_VALID || req.headers.get("x-telegram-bot-api-secret-token") !== WEBHOOK_SECRET) {
@@ -1126,9 +1137,14 @@ async function handleRequest(req: Request) {
 
 async function registerWebhook() {
   if (!BOT_TOKEN || !WEBHOOK_SECRET_VALID || !SUPABASE_URL || !SERVICE_KEY || !TELEGRAM_WEBHOOK_URL_VALID) {
+    webhookRegistrationState = "skipped";
+    webhookLastCheckedAt = new Date().toISOString();
+    webhookLastErrorCode = "MISSING_OR_INVALID_CONFIGURATION";
     console.warn("[render] Webhook auto-registration skipped: check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and RENDER_EXTERNAL_URL");
     return;
   }
+  webhookRegistrationState = "pending";
+  webhookLastErrorCode = null;
   try {
     await tg("setWebhook", {
       url: TELEGRAM_WEBHOOK_URL,
@@ -1138,15 +1154,26 @@ async function registerWebhook() {
     });
     const webhook = await tg("getWebhookInfo");
     if (webhook?.url !== TELEGRAM_WEBHOOK_URL) {
-      throw new Error("Telegram did not confirm the expected webhook URL");
+      const error = new Error("Telegram did not confirm the expected webhook URL");
+      (error as any).code = "WEBHOOK_URL_MISMATCH";
+      throw error;
     }
+    webhookRegistrationState = "registered";
+    webhookLastCheckedAt = new Date().toISOString();
+    webhookLastErrorCode = null;
     console.log("[render] Telegram webhook verified:", {
       url: TELEGRAM_WEBHOOK_URL,
       pending_update_count: Number(webhook.pending_update_count || 0),
       has_last_error: !!webhook.last_error_message,
     });
   } catch (error) {
-    console.error("[render] Could not register Telegram webhook:", error);
+    webhookRegistrationState = "failed";
+    webhookLastCheckedAt = new Date().toISOString();
+    webhookLastErrorCode = String((error as any)?.code || "TELEGRAM_WEBHOOK_REGISTRATION_FAILED").slice(0, 64);
+    console.error("[render] Could not register Telegram webhook:", {
+      code: webhookLastErrorCode,
+      name: error instanceof Error ? error.name : "UnknownError",
+    });
   }
 }
 
