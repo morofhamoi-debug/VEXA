@@ -348,6 +348,14 @@ function html(value: unknown) {
   }[ch] || ch));
 }
 
+function logTelegramFailure(context: string, error: unknown) {
+  const failure = error as any;
+  console.warn("[render telegram]", context, {
+    name: error instanceof Error ? error.name : "UnknownError",
+    code: typeof failure?.code === "string" ? failure.code : undefined,
+  });
+}
+
 async function tg(method: string, payload: Record<string, unknown> = {}) {
   const response = await fetch(TG_API + method, {
     method: "POST",
@@ -355,7 +363,7 @@ async function tg(method: string, payload: Record<string, unknown> = {}) {
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(12000),
   });
-  const result = await response.json().catch(() => null);
+  const result = await response.json().catch((error) => { logTelegramFailure(method + "ResponseJson", error); return null; });
   if (!response.ok || result?.ok !== true) {
     throw new Error(String(result?.description || "Telegram API request failed"));
   }
@@ -571,7 +579,7 @@ async function sendHome(chatId: number, user: any) {
   await tg("setMyCommands", {
     scope: { type: "chat", chat_id: chatId },
     commands,
-  }).catch(() => null);
+  }).catch((error) => { logTelegramFailure("setMyCommands", error); return null; });
 
   const greeting = "Привет, <b>" + html(user.firstName) + "</b>!\n\n" +
     "Добро пожаловать в <b>NFT 𝙺𝚑𝚊𝚖𝚘𝚒</b>.\n" +
@@ -798,8 +806,8 @@ async function showOwnerHealth(chatId: number, user: any) {
     await sendMessage(chatId, "⛔ Недостаточно прав.");
     return;
   }
-  const webhook = BOT_TOKEN ? await tg("getWebhookInfo").catch(() => null) : null;
-  const botInfo = BOT_TOKEN ? await tg("getMe").catch(() => null) : null;
+  const webhook = BOT_TOKEN ? await tg("getWebhookInfo").catch((error) => { logTelegramFailure("getWebhookInfo", error); return null; }) : null;
+  const botInfo = BOT_TOKEN ? await tg("getMe").catch((error) => { logTelegramFailure("getMe", error); return null; }) : null;
   const expectedWebhook = TELEGRAM_WEBHOOK_URL;
   const webhookUrl = String(webhook?.url || "");
   const webhookState = !webhook
@@ -843,7 +851,7 @@ async function membership(telegramId: string) {
     body: JSON.stringify({ chat_id: "@khamoi", user_id: Number(telegramId) }),
     signal: AbortSignal.timeout(8000),
   });
-  const result = await response.json().catch(() => null);
+  const result = await response.json().catch((error) => { logTelegramFailure("getChatMemberResponseJson", error); return null; });
   if (!response.ok || result?.ok !== true) {
     const description = String(result?.description || "Не удалось проверить подписку");
     if (/user not found|participant_id_invalid|USER_ID_INVALID/i.test(description)) return false;
@@ -973,7 +981,7 @@ async function handleCallback(query: any, user: any) {
   const chatId = query?.message?.chat?.id;
   if (!chatId) return;
   const data = String(query.data || "");
-  await tg("answerCallbackQuery", { callback_query_id: query.id }).catch(() => null);
+  await tg("answerCallbackQuery", { callback_query_id: query.id }).catch((error) => { logTelegramFailure("answerCallbackQuery", error); return null; });
 
   if (data.startsWith("owner:")) {
     if (!ownerOnly(user)) return await sendMessage(chatId, "⛔ Эта команда доступна только владельцу бота.");
@@ -1170,7 +1178,7 @@ async function handleRequest(req: Request) {
     const chatId = body?.message?.chat?.id || body?.callback_query?.message?.chat?.id;
     if (chatId) {
       await sendMessage(chatId, "Не удалось выполнить действие из-за технической ошибки. Попробуй ещё раз позже.")
-        .catch(() => null);
+        .catch((sendError) => { logTelegramFailure("sendFailureNotice", sendError); return null; });
     }
     return json({ ok: true, handled_with_error: true });
   }
