@@ -65,7 +65,8 @@ try {
   const healthResponse = await expectStatus("/health", undefined, 200);
   const health = await healthResponse.json();
   if (health.ok !== true || health.secrets_ready.owner_id_configured !== false ||
-      health.secrets_ready.telegram_bot_token !== false) {
+      health.secrets_ready.telegram_bot_token !== false || health.secrets_ready.telegram_webhook_state !== "skipped" ||
+      health.secrets_ready.telegram_webhook_error_code !== "MISSING_OR_INVALID_CONFIGURATION") {
     throw new Error("Health endpoint did not return the expected safe test configuration");
   }
 
