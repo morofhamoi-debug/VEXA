@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <title>VEXA</title>
+  <title>NFT 𝙺𝚑𝚊𝚖𝚘𝚒</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.0"></script>
   <script src="./config.js"></script>
@@ -34,6 +34,16 @@
     .email-box input{width:100%;border:1px solid var(--line);border-radius:14px;padding:14px;background:#fff;outline:none}
     .email-box input:focus{border-color:var(--accent)}
     .small-note{text-align:center;color:var(--muted);font-size:12px;line-height:1.5;margin:19px 0 0}
+    .brand-logo{width:36px;height:36px;object-fit:cover;border-radius:11px;flex-shrink:0}
+    .reward-card{display:flex;align-items:center;justify-content:space-between;gap:14px;background:#17171b;color:#fff;border-radius:20px;padding:17px;margin-bottom:18px;box-shadow:0 10px 24px rgba(20,18,35,.12)}
+    .reward-copy{min-width:0}.reward-title{font-size:15px;font-weight:850;margin:0 0 5px}
+    .reward-text{font-size:12px;line-height:1.45;color:#c7c7d0;margin:0}
+    .reward-actions{display:grid;gap:7px;min-width:128px}
+    .reward-button{border:0;border-radius:12px;padding:10px 11px;font-size:12px;font-weight:800;background:#fff;color:#17171b}
+    .reward-button.secondary{border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff}
+    .reward-state{font-size:11px;color:#b9f4ce;margin-top:6px}
+    @media(max-width:390px){.reward-card{align-items:flex-start;flex-direction:column}.reward-actions{width:100%;grid-template-columns:1fr 1fr}}
+
     .topbar{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.94);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
     .topbar-inner{height:60px;display:flex;align-items:center;justify-content:space-between}
     .avatar{width:38px;height:38px;border-radius:50%;object-fit:cover;background:var(--accent-soft);display:grid;place-items:center;color:var(--accent);font-weight:800;border:0}
@@ -87,7 +97,7 @@
 <body>
   <section id="authScreen" class="auth-screen">
     <div class="auth-card">
-      <div class="brand"><span class="brand-mark">V</span><span>VEXA</span></div>
+      <div class="brand"><img class="brand-logo" src="./KH.JPEG" alt="KH logo" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="brand-mark hidden">K</span><span>NFT 𝙺𝚑𝚊𝚖𝚘𝚒</span></div>
       <h1 class="auth-title">NFT-подарки<br>в одном месте</h1>
       <p class="auth-sub">Коллекционируй, храни и обменивайся подарками.</p>
       <div class="auth-actions">
@@ -108,12 +118,13 @@
   <section id="appScreen" class="hidden">
     <header class="topbar">
       <div class="shell topbar-inner">
-        <div class="brand"><span class="brand-mark">V</span><span>VEXA</span></div>
+        <div class="brand"><img class="brand-logo" src="./KH.JPEG" alt="KH logo" onerror="this.classList.add('hidden');this.nextElementSibling.classList.remove('hidden')"><span class="brand-mark hidden">K</span><span>NFT 𝙺𝚑𝚊𝚖𝚘𝚒</span></div>
         <button id="headerAvatar" class="avatar" aria-label="Профиль">V</button>
       </div>
     </header>
     <main class="shell page">
-      <div id="pageContent" class="loading">Загружаем VEXA…</div>
+      <div id="rewardSlot"></div>
+      <div id="pageContent" class="loading">Загружаем NFT 𝙺𝚑𝚊𝚖𝚘𝚒…</div>
     </main>
     <nav class="bottom-nav" aria-label="Основная навигация">
       <div class="nav-inner">
@@ -135,7 +146,7 @@
       ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
       : null;
     const $ = (id) => document.getElementById(id);
-    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],tab:"gifts",filter:"gifts" };
+    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,tab:"gifts",filter:"gifts" };
 
     function escapeHtml(value) {
       return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch) {
@@ -174,6 +185,96 @@
       $("appScreen").classList.remove("hidden");
       renderTab();
     }
+
+    function renderRewardCard() {
+      const root = $("rewardSlot");
+      if (!root || !state.user) { if (root) root.innerHTML = ""; return; }
+      const r = state.reward || {};
+      const isClaimed = r.claimed === true;
+      const isSubscribed = r.subscribed === true;
+      const status = isClaimed ? "Бонус уже получен" : isSubscribed ? "Подписка подтверждена" : "Подпишись на канал и проверь подписку";
+      const note = isClaimed
+        ? "Награда уже зачислена на внутренний баланс."
+        : "Подпишись на @khamoi. После проверки начислим 100 внутренних единиц DEMO один раз.";
+      root.innerHTML =
+        '<section class="reward-card" aria-label="Бонус за подписку">' +
+          '<div class="reward-copy"><h3 class="reward-title">🎁 100 за подписку</h3>' +
+          '<p class="reward-text">' + escapeHtml(note) + '</p>' +
+          '<div class="reward-state">' + escapeHtml(status) + '</div></div>' +
+          '<div class="reward-actions">' +
+            (isClaimed ? '<button class="reward-button" type="button" disabled>Получено ✓</button>' :
+              '<button class="reward-button" id="claimChannelReward" type="button">' + (isSubscribed ? "Забрать 100" : "Проверить подписку") + '</button>') +
+            '<button class="reward-button secondary" id="joinKhamoiChannel" type="button">Подписаться</button>' +
+          '</div></section>';
+
+      const join = $("joinKhamoiChannel");
+      if (join) join.addEventListener("click", function() {
+        if (tg && typeof tg.openTelegramLink === "function") tg.openTelegramLink("https://t.me/khamoi");
+        else window.open("https://t.me/khamoi", "_blank", "noopener");
+      });
+
+      const claim = $("claimChannelReward");
+      if (claim) claim.addEventListener("click", async function() {
+        claim.disabled = true;
+        claim.textContent = "Проверяем…";
+        try {
+          const response = await supabase.functions.invoke("khamoi-reward", {
+            body: { action: "claim", init_data: tg && tg.initData ? tg.initData : "" }
+          });
+          if (response.error) throw response.error;
+          const result = response.data || {};
+          if (!result.ok) throw new Error(result.error || "Не удалось проверить подписку");
+          state.reward = result;
+          if (result.awarded) {
+            notice("Начислено 100 DEMO. Это внутренний баланс платформы.");
+            await loadUserData();
+          } else if (result.claimed) {
+            notice("Бонус за подписку уже был получен.");
+          } else if (!result.subscribed) {
+            notice("Подписка пока не найдена. Подпишись на @khamoi и проверь снова.");
+          }
+        } catch (error) {
+          console.error("[Khamoi reward]", error);
+          notice(error && error.message ? error.message : "Ошибка проверки подписки.");
+        } finally {
+          renderRewardCard();
+        }
+      });
+    }
+
+    async function refreshRewardStatus() {
+      if (!state.user || !tg || !tg.initData || !supabase) {
+        state.reward = null;
+        renderRewardCard();
+        return;
+      }
+      try {
+        const response = await supabase.functions.invoke("khamoi-reward", {
+          body: { action: "status", init_data: tg.initData }
+        });
+        if (response.error) throw response.error;
+        state.reward = response.data || null;
+      } catch (error) {
+        console.warn("[Khamoi reward status]", error);
+        state.reward = { error: true };
+      }
+      renderRewardCard();
+    }
+
+    function openRequestedNft() {
+      const params = new URLSearchParams(window.location.search);
+      const assetId = params.get("nft");
+      const collectibleId = params.get("collectible");
+      if (!assetId && !collectibleId) return;
+      const collectible = collectibleId ? state.mine.find(function(x){ return x.id === collectibleId; }) : null;
+      const resolvedAssetId = assetId || (collectible && collectible.asset_id);
+      const item = state.assets.find(function(x){ return x.id === resolvedAssetId; });
+      state.tab = collectibleId ? "mine" : "gifts";
+      renderTab();
+      if (item) modal(item.name, item.description || "Коллекционный NFT-подарок NFT 𝙺𝚑𝚊𝚖𝚘𝚒.", [{label:"Закрыть"}]);
+      else notice("NFT выбран. Открой его в разделе «Мои» или «Подарки».");
+    }
+
     function displayName() {
       return state.profile && state.profile.display_name ||
         state.user && (state.user.user_metadata.display_name || state.user.user_metadata.name) ||
@@ -215,7 +316,9 @@
         state.session = verified.data.session;
         state.user = verified.data.user;
         await loadUserData();
+        await refreshRewardStatus();
         showApp();
+        openRequestedNft();
       } catch (error) {
         console.error("[VEXA Telegram auth]", error);
         const message = error && error.message ? error.message : "Ошибка входа через Telegram.";
@@ -268,11 +371,11 @@
         '<div class="gift-price">' + priceText(item.initial_price, state.wallet && state.wallet.currency_code) + '</div></div></button>';
     }
     function renderGifts() {
-      let html = '<h1 class="page-title">Подарки</h1><p class="page-sub">Коллекционные NFT VEXA</p>' +
+      let html = '<h1 class="page-title">Подарки</h1><p class="page-sub">Коллекционные NFT 𝙺𝚑𝚊𝚖𝚘𝚒</p>' +
         '<div class="tabs"><button class="tab ' + (state.filter==="gifts"?"active":"") + '" data-filter="gifts">Все подарки</button>' +
         '<button class="tab ' + (state.filter==="collections"?"active":"") + '" data-filter="collections">Коллекции</button></div>';
       if (state.filter === "collections") {
-        if (!state.collections.length) return html + emptyState("🗂️","Коллекций пока нет","Здесь появятся опубликованные коллекции подарков VEXA.");
+        if (!state.collections.length) return html + emptyState("🗂️","Коллекций пока нет","Здесь появятся опубликованные коллекции подарков NFT 𝙺𝚑𝚊𝚖𝚘𝚒.");
         html += '<div class="list">' + state.collections.map(function(item){
           return '<div class="collection-row"><div class="collection-cover">' +
             (item.cover_url ? '<img src="' + escapeHtml(item.cover_url) + '" alt="">' : '🎁') +
@@ -299,7 +402,7 @@
       const tgId = meta.telegram_id || "—";
       const photo = p.avatar_url || state.user && state.user.user_metadata.avatar_url;
       const avatar = photo ? '<img class="profile-avatar" src="' + escapeHtml(photo) + '" alt="">' : '<div class="profile-avatar">' + escapeHtml(initial()) + '</div>';
-      return '<h1 class="page-title">Профиль</h1><p class="page-sub">Твой аккаунт VEXA</p>' +
+      return '<h1 class="page-title">Профиль</h1><p class="page-sub">Твой аккаунт NFT 𝙺𝚑𝚊𝚖𝚘𝚒</p>' +
         '<div class="profile-card"><div class="profile-main">' + avatar + '<div><div class="profile-name">' + escapeHtml(displayName()) + '</div>' +
         '<div class="profile-handle">' + (p.handle ? "@" + escapeHtml(p.handle) : "Пользователь VEXA") + '</div></div></div>' +
         '<div class="profile-id">Telegram ID: ' + escapeHtml(tgId) + '</div>' +
@@ -309,6 +412,7 @@
     function renderTab() {
       const content = $("pageContent");
       if (!content) return;
+      renderRewardCard();
       if (state.tab === "mine") content.innerHTML = renderMine();
       else if (state.tab === "profile") content.innerHTML = renderProfile();
       else content.innerHTML = renderGifts();
@@ -349,7 +453,9 @@
           state.session = current.data.session;
           state.user = current.data.session.user;
           await loadUserData();
+          await refreshRewardStatus();
           showApp();
+          openRequestedNft();
           return;
         }
         if (tg && tg.initData) {
