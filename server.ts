@@ -198,12 +198,38 @@ async function handleRewardApi(req: Request) {
   return await proxyEdgeFunction("khamoi-reward", { action, init_data: initData });
 }
 
+async function ensureMarketAccountRecords(user: any, client: ReturnType<typeof getAdminClient>) {
+  const userId = user.id;
+  const emailName = typeof user.email === "string" ? user.email.split("@")[0] : "";
+  const displayName = String(
+    user.user_metadata?.display_name || user.user_metadata?.name || emailName || "Пользователь"
+  ).trim().slice(0, 80) || "Пользователь";
+  const handle = "u" + String(userId).replace(/-/g, "").slice(0, 20);
+
+  const [profileResult, walletResult] = await Promise.all([
+    client.from("market_profiles").upsert({
+      id: userId,
+      handle,
+      display_name: displayName,
+    }, { onConflict: "id", ignoreDuplicates: true }),
+    client.from("market_wallets").upsert({
+      user_id: userId,
+      balance: 0,
+      reserved_balance: 0,
+      currency_code: "DEMO",
+    }, { onConflict: "user_id", ignoreDuplicates: true }),
+  ]);
+  if (profileResult.error) throw profileResult.error;
+  if (walletResult.error) throw walletResult.error;
+}
+
 async function handleBootstrap(req: Request) {
   try {
     const auth = await getAuthenticatedUser(req);
     if (!auth.user) return auth.response!;
     const userId = auth.user.id;
     const client = getAdminClient();
+    await ensureMarketAccountRecords(auth.user, client);
     const [profile, wallet, assets, collections, mine] = await Promise.all([
       client.from("market_profiles").select("id,handle,display_name,avatar_url,bio").eq("id", userId).maybeSingle(),
       client.from("market_wallets").select("balance,currency_code").eq("user_id", userId).maybeSingle(),
