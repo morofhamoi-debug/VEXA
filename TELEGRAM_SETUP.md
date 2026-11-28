@@ -1,6 +1,6 @@
 # VEXA — Render deployment and Telegram integration
 
-The Render Web Service serves the Mini App, the authenticated application API, and the Telegram bot webhook. Supabase remains the authoritative database and Auth provider; Supabase Edge Functions continue to validate Telegram initData and enforce the NFT marketplace's transactional rules behind Render's API proxy.
+The Render Web Service serves the Mini App, the authenticated application API, and the Telegram bot webhook. Supabase remains the authoritative database and Auth provider; Supabase Edge Functions validate Telegram Mini App initData, Telegram Login OIDC ID tokens and NFT marketplace transactions.
 
 ## Render service
 
@@ -19,6 +19,7 @@ Set these under Render → Web Service → Environment. Never commit their value
 
 - TELEGRAM_BOT_TOKEN — BotFather token.
 - TELEGRAM_WEBHOOK_SECRET — private random value made only of letters, digits, underscores or hyphens.
+- TELEGRAM_LOGIN_CLIENT_ID — numeric Client ID shown in BotFather's Login section. This is public configuration, but must match the value configured in the Supabase Edge Function.
 - SUPABASE_URL — Supabase project URL.
 - SUPABASE_SERVICE_ROLE_KEY — service-role key, server-side only.
 - SUPABASE_PUBLISHABLE_KEY — Supabase publishable/anon key used by Render when proxying authenticated Edge Function requests. This key is public by design; it is not a substitute for user authorization.
@@ -31,13 +32,30 @@ Optional:
 - SUPABASE_ANON_KEY — legacy alias for SUPABASE_PUBLISHABLE_KEY.
 - SUPABASE_SECRET_KEYS — legacy JSON fallback for the service key; normally leave unset.
 
+## Telegram website login setup (current OIDC SDK)
+
+The website uses Telegram's current Login SDK and OpenID Connect ID token flow. It does not trust the decoded user object returned by the browser. The server verifies the signed ID token against Telegram's JWKS and validates issuer, audience, expiry, issued-at time and one-time nonce.
+
+1. Open @BotFather → select the bot → Login Widget / Telegram Login.
+2. Add the exact Render website origin (for example https://YOUR-SERVICE.onrender.com) to the Allowed URLs / Trusted Origins configured for the Telegram Login integration. Add any custom domain separately if the site uses one.
+3. Copy the numeric Client ID from that page into Render's TELEGRAM_LOGIN_CLIENT_ID.
+4. Add the same TELEGRAM_LOGIN_CLIENT_ID value to Supabase → Edge Functions → Secrets.
+5. Redeploy/restart the Render service after setting the variable.
+
+The website preloads the Telegram Login SDK and obtains a short-lived, single-use nonce from Render before the button is clicked. The SDK returns an id_token; the browser sends only that token and the nonce to Render. The Supabase telegram-auth Edge Function validates the JWT signature with https://oauth.telegram.org/.well-known/jwks.json and checks iss, aud, exp, iat and nonce before creating or linking a Supabase account. The existing Mini App path continues to validate Telegram initData using the Bot Token and HMAC.
+
+Do not use the archived iframe-based Telegram Login Widget or its old /setdomain-only setup for this flow. The current Login SDK uses the Allowed URLs configured in the Login integration. Do not send id_token, Client Secret, bot token or service-role key to browser logs.
+
 ## Render endpoints
 
 - GET / — serves the Mini App.
 - GET /health — health and boolean configuration checks; never returns secret values.
+- GET /api/config — exposes only the public Telegram Login Client ID.
+- POST /api/auth/telegram/nonce — creates a 5-minute, single-use server nonce stored hashed in Supabase.
+- POST /api/auth/telegram-oidc — forwards the OIDC ID token and nonce to the server-verifying Supabase Auth function.
+- POST /api/auth/telegram — forwards Telegram Mini App initData to the HMAC-validating Supabase Auth function.
 - GET /api/me — validates the Supabase access token with Auth and resolves OWNER, ADMIN or USER.
 - GET /api/bootstrap — returns the authenticated user's profile, wallet, published NFT assets/collections and owned collectibles.
-- POST /api/auth/telegram — forwards Telegram initData to the HMAC-validating Supabase Auth function.
 - POST /api/reward — validates that the signed-in Supabase account matches its linked Telegram ID, then forwards the reward check/claim.
 - POST /api/market — validates the Supabase session and forwards the user JWT to the marketplace Edge Function.
 - POST /telegram/webhook — Telegram bot updates.
@@ -46,11 +64,11 @@ Core Mini App profile, wallet, NFT list, role resolution, reward checks and mark
 
 ## OWNER / ADMIN / USER access
 
-Render reads OWNER_ID (or the temporary legacy alias BOT_OWNER_ID) and compares it with a Telegram ID stored on the verified Supabase account. Telegram identity originates from Telegram's signed Mini App initData or authenticated bot webhook update — not from a browser-supplied role or username.
+Render reads OWNER_ID (or the temporary legacy alias BOT_OWNER_ID) and compares it with a Telegram ID stored on the verified Supabase account. Telegram identity originates from Telegram's signed Mini App initData, verified OIDC ID token or authenticated bot webhook update — not from a browser-supplied role or username.
 
 Render writes the resulting role into Auth app_metadata.vexa_role using the server-side service key. The user cannot update app_metadata from a normal client session. A database migration extends private.market_is_admin so OWNER is recognized by the same SQL authorization check used by the marketplace admin APIs. Existing private.market_admins membership continues to grant ADMIN. All other accounts resolve to USER.
 
-After changing OWNER_ID, restart/redeploy Render and sign in again through the Telegram Mini App. The client refreshes its Supabase session after Render assigns the trusted role. /id in the bot displays the Telegram account ID to compare locally with the Render environment setting; do not post the ID or secrets publicly.
+After changing OWNER_ID, restart/redeploy Render and sign in again through Telegram. The client refreshes its Supabase session after Render assigns the trusted role. /id in the bot displays the Telegram account ID to compare locally with the Render environment setting; do not post the ID or secrets publicly.
 
 ## Webhook registration
 
@@ -67,10 +85,13 @@ If manual registration is required, send a POST to https://YOUR-SERVICE.onrender
 Keep these in Supabase → Edge Functions → Secrets because the deployed functions use them internally:
 
 - TELEGRAM_BOT_TOKEN
+- TELEGRAM_LOGIN_CLIENT_ID
 - SUPABASE_URL
 - SUPABASE_SERVICE_ROLE_KEY
 
-The deployed functions are tracked in this repository under supabase/functions/. Do not put the bot token or service-role key in config.js, browser code, or GitHub.
+The Telegram login nonce table market_telegram_oidc_nonces has RLS enabled, no client policies, and permissions restricted to service_role.
+
+The deployed functions are tracked in this repository under supabase/functions/. Do not put the bot token, Client Secret or service-role key in config.js, browser code, or GitHub.
 
 ## Operational notes
 
