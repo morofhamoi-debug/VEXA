@@ -94,6 +94,8 @@ const invariants = [
   [/^(?![\s\S]*console\.error\("\[khamoi bot update\]", error\))[\s\S]*$/, botSource, "Legacy bot logs must not dump raw error objects"],
   [/async function findAuthUserByEmail\(/, telegramAuthSource, "Telegram Auth recovery must paginate beyond the first Auth page"],
   [/page <= maxPages/, telegramAuthSource, "Telegram Auth recovery pagination must have a safety limit"],
+  [/async function findAuthUserByEmail\(/, renderSource, "Render Telegram bot must paginate Auth recovery"],
+  [/async function findAuthUserByEmail\(/, botSource, "Legacy bot must paginate Auth recovery"],
   [/ownerOnlyActions\.has\(action\)/, marketApiSource, "Sensitive market admin actions must require OWNER"],
   [/body\.restriction_type !== "trading"\) await requireOwner/, marketApiSource, "ADMIN must be limited to setting trading restrictions"],
   [/type !== "trading"\) await requireOwner/, marketApiSource, "ADMIN must be limited to lifting trading restrictions"],
