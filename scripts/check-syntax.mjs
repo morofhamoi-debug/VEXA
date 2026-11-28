@@ -64,6 +64,7 @@ const invariants = [
   [/fetch\("\/api\/auth\/telegram-oidc"/, indexSource, "Website Telegram ID token must go to Render"],
   [/const OWNER_ID = \(process\.env\.OWNER_ID \|\| process\.env\.BOT_OWNER_ID \|\| ""\)\.trim\(\)/, renderSource, "Render must use OWNER_ID with a legacy fallback"],
   [/pathname === "\/api\/me"/, renderSource, "Render must expose the authenticated role resolver"],
+  [/telegram_webhook_state: webhookRegistrationState/, renderSource, "Render health must report actual Telegram webhook registration state"],
   [/telegramId === OWNER_ID/, renderSource, "Render OWNER must be resolved from verified Telegram ID"],
   [/issuer: "https:\/\/oauth\.telegram\.org"/, telegramAuthSource, "Telegram OIDC issuer must be validated"],
   [/audience: clientId/, telegramAuthSource, "Telegram OIDC audience must be validated"],
