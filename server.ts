@@ -81,6 +81,69 @@ async function getAuthenticatedUser(req: Request) {
   return { user: data.user, token: match[1] };
 }
 
+async function proxyEdgeFunction(slug: string, body: unknown, accessToken?: string) {
+  if (!SUPABASE_PUBLISHABLE_KEY) return json({ error: "SUPABASE_PUBLISHABLE_KEY is not configured on Render" }, 503);
+  try {
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      "apikey": SUPABASE_PUBLISHABLE_KEY,
+    };
+    if (accessToken) headers.authorization = "Bearer " + accessToken;
+    const upstream = await fetch(SUPABASE_URL + "/functions/v1/" + slug, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    const data = await upstream.json().catch(() => ({ error: "Invalid response from Supabase function" }));
+    return json(data, upstream.status, { "cache-control": "no-store" });
+  } catch (error) {
+    console.error("[render edge proxy]", slug, error instanceof Error ? error.message : "unknown error");
+    return json({ error: "Backend function is temporarily unavailable" }, 502);
+  }
+}
+
+async function handleTelegramAuth(req: Request) {
+  const body = await req.json().catch(() => null);
+  const initData = body && typeof body === "object" ? (body as any).init_data : null;
+  if (typeof initData !== "string" || !initData || initData.length > 16_384) {
+    return json({ error: "Invalid Telegram initData" }, 400);
+  }
+  return await proxyEdgeFunction("telegram-auth", { init_data: initData });
+}
+
+async function handleRewardApi(req: Request) {
+  const auth = await getAuthenticatedUser(req);
+  if (!auth.user) return auth.response!;
+  const body = await req.json().catch(() => null);
+  const action = body && typeof body === "object" && (body as any).action === "claim" ? "claim" : "status";
+  const initData = body && typeof body === "object" ? (body as any).init_data : null;
+  if (typeof initData !== "string" || !initData || initData.length > 16_384) {
+    return json({ error: "Invalid Telegram initData" }, 400);
+  }
+
+  let linkedTelegramId = String(auth.user.app_metadata?.telegram_id || "").trim();
+  if (!/^[0-9]{1,16}$/.test(linkedTelegramId)) {
+    const { data: link, error } = await getAdminClient().from("market_telegram_accounts")
+      .select("telegram_id").eq("user_id", auth.user.id).maybeSingle();
+    if (error) return json({ error: "Unable to verify linked Telegram account" }, 500);
+    linkedTelegramId = String(link?.telegram_id || "").trim();
+  }
+  if (!/^[0-9]{1,16}$/.test(linkedTelegramId)) return json({ error: "Telegram account is not linked" }, 403);
+
+  try {
+    const params = new URLSearchParams(initData);
+    const rawUser = params.get("user");
+    const telegramUser = rawUser ? JSON.parse(rawUser) : null;
+    if (String(telegramUser?.id || "") !== linkedTelegramId) {
+      return json({ error: "Telegram account does not match the signed-in user" }, 403);
+    }
+  } catch {
+    return json({ error: "Invalid Telegram user data" }, 400);
+  }
+  return await proxyEdgeFunction("khamoi-reward", { action, init_data: initData });
+}
+
 async function handleBootstrap(req: Request) {
   try {
     const auth = await getAuthenticatedUser(req);
@@ -909,6 +972,14 @@ async function handleRequest(req: Request) {
   if (pathname === "/api/me") {
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     return await handleMe(req);
+  }
+  if (pathname === "/api/auth/telegram") {
+    if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    return await handleTelegramAuth(req);
+  }
+  if (pathname === "/api/reward") {
+    if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    return await handleRewardApi(req);
   }
   if (pathname === "/api/bootstrap") {
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
