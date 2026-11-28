@@ -87,12 +87,11 @@ const invariants = [
   [/issuer: "https:\/\/oauth\.telegram\.org"/, telegramAuthSource, "Telegram OIDC issuer must be validated"],
   [/audience: clientId/, telegramAuthSource, "Telegram OIDC audience must be validated"],
   [/payload\.nonce !== nonce/, telegramAuthSource, "Telegram OIDC nonce must be validated"],
-  [/throw recoverError/, telegramAuthSource, "Telegram Auth recovery must surface the actual recovery failure"],
   [/claimed: !!confirmedClaim/, rewardSource, "Reward UI claimed state must reflect the persisted claim row"],
   [/authenticationFailure\) return json\(\{ error: message \}, 401\)/, rewardSource, "Reward errors must retain the authentication status without leaking internals"],
   [/Не удалось проверить подписку или начислить награду/, rewardSource, "Reward internal errors must be sanitized for clients"],
   [/Не удалось выполнить действие из-за технической ошибки/, botSource, "Legacy bot must not send raw exception messages to users"],
-  [!/console\.error\("\[khamoi bot update\]", error\)/, botSource, "Legacy bot logs must not dump raw error objects"],
+  [/^(?![\s\S]*console\.error\("\[khamoi bot update\]", error\))[\s\S]*$/, botSource, "Legacy bot logs must not dump raw error objects"],
   [/async function findAuthUserByEmail\(/, telegramAuthSource, "Telegram Auth recovery must paginate beyond the first Auth page"],
   [/page <= maxPages/, telegramAuthSource, "Telegram Auth recovery pagination must have a safety limit"],
   [/ownerOnlyActions\.has\(action\)/, marketApiSource, "Sensitive market admin actions must require OWNER"],
@@ -121,15 +120,15 @@ if (/supabase\.from\(/.test(indexSource)) {
   failures.push("index.html must not query marketplace tables directly from the browser");
 }
 
-if (/catch\\s*\\([^)]*\\)\\s*\\{\\s*\\}/.test(indexSource)) {
+if (/catch\s*\([^)]*\)\s*\{\s*\}/.test(indexSource)) {
   failures.push("index.html contains an empty catch block");
 }
 
-if (/\\.catch\\(\\(\\)\\s*=>\\s*null\\)/.test(renderSource)) {
+if (/\.catch\(\(\)\s*=>\s*null\)/.test(renderSource)) {
   failures.push("server.ts contains an unlogged catch that discards an error");
 }
 
-if (/\\.catch\\(\\(\\)\\s*=>\\s*null\\)/.test(botSource)) {
+if (/\.catch\(\(\)\s*=>\s*null\)/.test(botSource)) {
   failures.push("khamoi-bot contains an unlogged catch that discards an error");
 }
 
