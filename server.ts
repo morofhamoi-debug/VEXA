@@ -143,7 +143,7 @@ async function handleTelegramNonce() {
 }
 
 async function handleTelegramOidcAuth(req: Request) {
-  const body = await req.json().catch(() => null);
+  const body = await parseRequestJson(req, "telegramOidcAuth");
   const idToken = body && typeof body === "object" ? (body as any).id_token : null;
   const nonce = body && typeof body === "object" ? (body as any).nonce : null;
   if (typeof idToken !== "string" || !idToken || idToken.length > 16_384 ||
@@ -154,7 +154,7 @@ async function handleTelegramOidcAuth(req: Request) {
 }
 
 async function handleTelegramAuth(req: Request) {
-  const body = await req.json().catch(() => null);
+  const body = await parseRequestJson(req, "telegramInitDataAuth");
   const initData = body && typeof body === "object" ? (body as any).init_data : null;
   if (typeof initData !== "string" || !initData || initData.length > 16_384) {
     return json({ error: "Invalid Telegram initData" }, 400);
@@ -165,7 +165,7 @@ async function handleTelegramAuth(req: Request) {
 async function handleRewardApi(req: Request) {
   const auth = await getAuthenticatedUser(req);
   if (!auth.user) return auth.response!;
-  const body = await req.json().catch(() => null);
+  const body = await parseRequestJson(req, "rewardApi");
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       !["claim", "status"].includes((body as any).action)) {
     return json({ error: "Invalid reward action" }, 400);
@@ -265,7 +265,7 @@ async function handleMarketApi(req: Request) {
     const auth = await getAuthenticatedUser(req);
     if (!auth.user) return auth.response!;
     if (!SUPABASE_PUBLISHABLE_KEY) return json({ error: "SUPABASE_PUBLISHABLE_KEY is not configured on Render" }, 503);
-    const body = await req.json().catch(() => null);
+    const body = await parseRequestJson(req, "marketApi");
     if (!body || typeof body !== "object" || Array.isArray(body) ||
         typeof (body as any).action !== "string" || (body as any).action.length > 80) {
       return json({ error: "Invalid market API request" }, 400);
@@ -346,6 +346,19 @@ function html(value: unknown) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[ch] || ch));
+}
+
+async function parseRequestJson(req: Request, context: string) {
+  try {
+    return await req.json();
+  } catch (error) {
+    const failure = error as any;
+    console.warn("[render request json]", context, {
+      name: error instanceof Error ? error.name : "UnknownError",
+      code: typeof failure?.code === "string" ? failure.code : undefined,
+    });
+    return null;
+  }
 }
 
 function logTelegramFailure(context: string, error: unknown) {
@@ -1120,7 +1133,7 @@ async function handleRequest(req: Request) {
     return json({ error: "Bot secrets are not configured or TELEGRAM_WEBHOOK_SECRET is invalid. Check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render" }, 503);
   }
   getAdminClient();
-  const body = await req.json().catch(() => null);
+  const body = await parseRequestJson(req, "telegramWebhook");
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON payload" }, 400);
 
   // Protected setup action. It can register the Render webhook manually if needed.
