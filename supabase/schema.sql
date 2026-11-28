@@ -1,7 +1,17 @@
--- ============================================================
--- VEXA — Full Database Schema
--- Run in: Supabase → SQL Editor
--- ============================================================
+-- =====================================================================
+-- LEGACY VEXA SELLER / POS SCHEMA — NOT THE NFT MARKETPLACE SCHEMA
+-- Tables in this file: profiles, sellers, products, orders, pickup points,
+-- notifications, drivers and warehouse workflows.
+--
+-- This file is retained for the separate legacy seller/PVZ prototype.
+-- DO NOT run it as a bootstrap for the current NFT marketplace Supabase
+-- project. The NFT marketplace uses public/private market_* tables and
+-- versioned migrations in supabase/migrations/.
+--
+-- The current NFT OWNER/ADMIN model uses verified Telegram identity,
+-- Auth app_metadata.vexa_role, private.market_admins and server-only RPCs.
+-- The legacy public.profiles.role field below does not grant NFT privileges.
+-- =====================================================================
 
 create extension if not exists pgcrypto;
 
@@ -1018,11 +1028,11 @@ begin
 end $$;
 
 -- ============================================================
--- 18. BOOTSTRAP FIRST ADMIN (run manually)
+-- 18. LEGACY SELLER/POS ADMIN BOOTSTRAP ONLY
 -- ============================================================
--- 1) Register your admin account via marketplace.html (or signup form)
--- 2) Run this in SQL Editor (replace email):
--- update public.profiles set role='admin' where email='admin@example.com';
+-- This role applies only to the legacy profiles/sellers schema.
+-- It DOES NOT grant OWNER or ADMIN access in the NFT marketplace.
+-- Do not run this for the current NFT project.
 -- ============================================================
 -- END
 -- ============================================================
