@@ -28,7 +28,6 @@ Set these under Render → Web Service → Environment. Never commit their value
 Optional:
 - MINI_APP_URL — public HTTPS URL of the Mini App. When omitted, the Render service's own RENDER_EXTERNAL_URL/ is used.
 - TELEGRAM_WEBHOOK_URL — explicit webhook URL override. Normally leave unset; Render derives it as RENDER_EXTERNAL_URL/telegram/webhook.
-- BOT_OWNER_ID — legacy alias for OWNER_ID, retained temporarily for backward compatibility. Prefer OWNER_ID.
 - SUPABASE_ANON_KEY — legacy alias for SUPABASE_PUBLISHABLE_KEY.
 - SUPABASE_SECRET_KEYS — legacy JSON fallback for the service key; normally leave unset.
 
