@@ -1,68 +1,62 @@
-# NFT 𝙺𝚑𝚊𝚖𝚘𝚒 — Telegram / Supabase setup
+# VEXA / Khamoi Telegram bot — Render deployment
 
-The Mini App is served from `index.html`. Public Supabase connection settings stay in `config.js`. Telegram bot tokens and webhook secrets must remain in Supabase Edge Function Secrets.
+The Telegram bot webhook runs on a Render **Web Service**. Supabase remains the database and authentication backend for user profiles, wallets, NFTs, orders and reward claims.
 
-## Supabase Edge Function Secrets
+## Render service
 
-Open Supabase → Project → Edge Functions → Secrets and add:
+Connect the GitHub repository `morofhamoi-debug/VEXA`, branch `main`.
 
-- `TELEGRAM_BOT_TOKEN` — token from BotFather (used by Telegram sign-in, membership checks and the bot).
-- `TELEGRAM_WEBHOOK_SECRET` — a private random value consisting only of letters, digits, underscores or hyphens. Keep it private.
-- `MINI_APP_URL` — the public HTTPS URL of the deployed Mini App root (the URL that serves `index.html`). Use the trailing slash if the site is deployed under a subpath.
-- `BOT_OWNER_ID` — your numeric Telegram user ID (digits only, without `@` or spaces). The bot compares it with Telegram's trusted `from.id` and grants owner-only commands only on an exact match.
+- Runtime: Node
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/health`
 
-Never place these secrets in `config.js`, browser JavaScript, GitHub or messages. Do not use the Supabase `service_role` key in the frontend.
+The server listens on `0.0.0.0:$PORT`. Render supplies `PORT` and `RENDER_EXTERNAL_URL` automatically. On startup, the server registers Telegram's webhook at:
 
-## Channel subscription bonus
+`RENDER_EXTERNAL_URL/telegram/webhook`
 
-Add the bot as an administrator of channel `@khamoi`. It needs to be able to access member information; it does not need permission to post messages.
+You can check the service at `/` or `/health`. The Telegram update endpoint is `/telegram/webhook`.
 
-The `khamoi-reward` Edge Function checks membership using Telegram `getChatMember`. The Mini App displays a join button and a check/claim button. The database uses a unique claim record and a single transaction, so the 100 DEMO bonus can only be issued once per Telegram account.
+## Required Render environment variables
 
-Important: the current wallet schema is a simulation wallet with currency code `DEMO`. The reward is 100 internal DEMO units, not withdrawable rubles or a real-money deposit.
+Add these in Render → your Web Service → Environment. Never commit their values to GitHub.
 
-## Bot webhook
+- `TELEGRAM_BOT_TOKEN` — token from BotFather.
+- `TELEGRAM_WEBHOOK_SECRET` — private value containing only letters, digits, underscores or hyphens.
+- `SUPABASE_URL` — Supabase project URL.
+- `SUPABASE_SERVICE_ROLE_KEY` — Supabase service-role key. Keep it server-side only.
+- `BOT_OWNER_ID` — owner's numeric Telegram user ID, digits only.
+- `MINI_APP_URL` — public HTTPS URL serving the Mini App.
 
-The `khamoi-bot` function is deployed at:
+Optional:
+- `TELEGRAM_WEBHOOK_URL` — override the automatically generated webhook URL. Normally leave this unset; Render's `RENDER_EXTERNAL_URL` is used.
+- `SUPABASE_SECRET_KEYS` — legacy JSON fallback for the service key. Normally leave unset.
 
-`https://jdcypiuvykyfqfyllsji.supabase.co/functions/v1/khamoi-bot`
+## Webhook registration
 
-After saving the secrets, open the Supabase Dashboard → Edge Functions → `khamoi-bot` → Test. Send a POST request with:
+Webhook registration happens automatically when the Render process starts, using `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `RENDER_EXTERNAL_URL`.
 
-- Header `x-setup-secret`: enter the same value you saved as `TELEGRAM_WEBHOOK_SECRET`.
-- JSON body: `{"setup_webhook":true}`.
+To register manually, send a POST request to `https://YOUR-SERVICE.onrender.com/telegram/webhook` with header `x-setup-secret: YOUR_TELEGRAM_WEBHOOK_SECRET` and JSON body `{"setup_webhook":true}`.
 
-The function will call Telegram `setWebhook` and register the webhook URL. Normal Telegram webhook requests are authenticated with Telegram's `X-Telegram-Bot-Api-Secret-Token` header; do not disable that check.
+The live Telegram webhook is authenticated by Telegram's `X-Telegram-Bot-Api-Secret-Token` header. The secret check must remain enabled.
 
-## Bot controls
+## Supabase Edge Function secrets
 
-The bot menu supports:
-- wallet balance and reserved balance;
-- own NFT collection;
-- NFT catalog;
-- currently open sell listings;
-- creating sell orders by entering a DEMO price;
-- buying from an open sell listing;
-- viewing and cancelling the user's own open orders;
-- checking and claiming the one-time channel bonus.
+The separate `khamoi-reward` Edge Function still verifies Telegram Mini App identity and checks channel membership. Keep these secrets configured in Supabase → Edge Functions → Secrets as well:
 
-Each NFT in the bot can open the corresponding item in the Mini App through a Telegram Web App button. The Mini App reads the `nft` / `collectible` query parameters after authentication.
+- `TELEGRAM_BOT_TOKEN`
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
 
-## Bot owner access
+Do not put the service-role key or bot token in `config.js`, browser code, or GitHub.
 
-Set the owner secret with the exact key name `BOT_OWNER_ID` and the owner's numeric Telegram ID as its value. Do not put the ID in frontend files or in GitHub. The bot reads this secret only on the server.
+## Owner access
 
-After deployment, send `/start` to the bot. If the ID matches, the greeting will say that the owner was recognized and the main menu will show **👑 Панель владельца**. You can also send `/owner` or `/admin` directly. The owner panel contains platform counters and a bot/webhook health check. Other users do not receive the owner button or owner command in their per-chat command list, and every owner callback is checked again on the server.
+Set `BOT_OWNER_ID` in Render to the exact numeric ID returned by the bot's `/id` command. After Render deploys and the webhook is active, send `/start`; the bot should recognize the owner and show the owner panel. Use `/owner` to open it and `/id` to confirm your Telegram account ID.
 
-Send `/id` to display the Telegram ID associated with the current chat. Compare it with the value saved in `BOT_OWNER_ID`; do not share the secret value in chat.
+## Notes
 
-## Logo
-
-The interface and bot photo fallback reference `KH.JPEG` at the root of the deployed website. Commit the image file to the root of the same GitHub branch that publishes `index.html`, with exactly this capitalization. The current repository tree does not yet contain that file, so the app will use its text fallback until the image is present.
-
-## Mini App launch
-
-In BotFather, configure the bot's menu button to open the deployed HTTPS URL of this Mini App. The Telegram bot should be started with `/start` once the webhook is set.
-
-When the website is opened outside Telegram, Telegram identity cannot be inferred from ordinary browser fields; open the app through Telegram for automatic account linking.
-
+- The bot is a Render Web Service, not a Static Site or Background Worker.
+- Supabase is still the authoritative data store. Render hosts the bot's HTTP webhook process; it does not replace the Supabase database.
+- A free Render web service may spin down after inactivity. An always-on plan is preferable for a production Telegram webhook.
+- The previous `supabase/functions/khamoi-bot` source is retained for rollback, but the webhook should point to Render after this deployment.
