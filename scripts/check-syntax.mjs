@@ -50,7 +50,7 @@ for (const path of files) {
   }
 }
 
-const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSource, roleSource, botSource] = await Promise.all([
+const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSource, roleSource, botSource, rewardSource] = await Promise.all([
   readFile(new URL("../index.html", import.meta.url), "utf8"),
   readFile(new URL("../server.ts", import.meta.url), "utf8"),
   readFile(new URL("../supabase/functions/telegram-auth/index.ts", import.meta.url), "utf8"),
@@ -58,6 +58,7 @@ const [indexSource, renderSource, telegramAuthSource, marketApiSource, configSou
   readFile(new URL("../config.js", import.meta.url), "utf8"),
   readFile(new URL("../lib/roles.mjs", import.meta.url), "utf8"),
   readFile(new URL("../supabase/functions/khamoi-bot/index.ts", import.meta.url), "utf8"),
+  readFile(new URL("../supabase/functions/khamoi-reward/index.ts", import.meta.url), "utf8"),
 ]);
 
 const invariants = [
@@ -86,6 +87,8 @@ const invariants = [
   [/issuer: "https:\/\/oauth\.telegram\.org"/, telegramAuthSource, "Telegram OIDC issuer must be validated"],
   [/audience: clientId/, telegramAuthSource, "Telegram OIDC audience must be validated"],
   [/payload\.nonce !== nonce/, telegramAuthSource, "Telegram OIDC nonce must be validated"],
+  [/throw recoverError/, telegramAuthSource, "Telegram Auth recovery must surface the actual recovery failure"],
+  [/claimed: !!confirmedClaim/, rewardSource, "Reward UI claimed state must reflect the persisted claim row"],
   [/ownerOnlyActions\.has\(action\)/, marketApiSource, "Sensitive market admin actions must require OWNER"],
   [/body\.restriction_type !== "trading"\) await requireOwner/, marketApiSource, "ADMIN must be limited to setting trading restrictions"],
   [/type !== "trading"\) await requireOwner/, marketApiSource, "ADMIN must be limited to lifting trading restrictions"],
