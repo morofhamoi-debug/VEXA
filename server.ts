@@ -427,6 +427,21 @@ function homeKeyboard(isOwner = false) {
   return rows;
 }
 
+async function findAuthUserByEmail(email: string): Promise<any | null> {
+  const target = email.toLowerCase();
+  const pageSize = 1000;
+  const maxPages = 1000;
+  for (let page = 1; page <= maxPages; page++) {
+    const { data, error } = await getAdminClient().auth.admin.listUsers({ page, perPage: pageSize });
+    if (error) throw error;
+    const users = Array.isArray(data?.users) ? data.users : [];
+    const match = users.find((user: any) => String(user.email || "").toLowerCase() === target);
+    if (match) return match;
+    if (users.length < pageSize) return null;
+  }
+  throw new Error("Auth user recovery exceeded the pagination safety limit");
+}
+
 async function ensureUser(from: any) {
   const telegramId = normalizeTelegramUserId(from?.id);
   if (!telegramId) throw new Error("Invalid Telegram user");
@@ -467,11 +482,7 @@ async function ensureUser(from: any) {
   }
 
   if (!authUser) {
-    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    if (error) throw error;
-    authUser = (data.users || []).find((u: any) =>
-      String(u.email || "").toLowerCase() === syntheticEmail
-    ) || null;
+    authUser = await findAuthUserByEmail(syntheticEmail);
   }
 
   if (!authUser) {
@@ -494,11 +505,7 @@ async function ensureUser(from: any) {
       },
     });
     if (error) {
-      const { data: recovered, error: recoverError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-      if (recoverError) throw error;
-      authUser = (recovered.users || []).find((u: any) =>
-        String(u.email || "").toLowerCase() === syntheticEmail
-      ) || null;
+      authUser = await findAuthUserByEmail(syntheticEmail);
       if (!authUser) throw error;
     } else {
       authUser = data.user;
