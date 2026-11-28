@@ -304,6 +304,44 @@
     }
     function initial() { return displayName().slice(0,1).toUpperCase() || "V"; }
 
+    async function syncRoleWithRender() {
+      state.role = "USER";
+      state.roleInfo = null;
+      state.roleError = null;
+      if (!state.session || !state.session.access_token) return;
+      async function requestRole(token) {
+        const response = await fetch("/api/me", {
+          method: "GET",
+          headers: { "authorization": "Bearer " + token, "accept": "application/json" },
+          cache: "no-store"
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.ok || !["OWNER","ADMIN","USER"].includes(payload.role)) {
+          throw new Error(payload.error || "Не удалось проверить роль аккаунта");
+        }
+        return payload;
+      }
+      try {
+        let payload = await requestRole(state.session.access_token);
+        if (payload.refresh_required) {
+          const refreshed = await supabase.auth.refreshSession();
+          if (refreshed.error || !refreshed.data || !refreshed.data.session) {
+            throw refreshed.error || new Error("Не удалось обновить сессию после назначения роли");
+          }
+          state.session = refreshed.data.session;
+          state.user = refreshed.data.user;
+          payload = await requestRole(state.session.access_token);
+        }
+        state.role = payload.role;
+        state.roleInfo = payload.user || null;
+      } catch (error) {
+        state.role = "USER";
+        state.roleInfo = null;
+        state.roleError = error && error.message ? error.message : "Проверка роли временно недоступна";
+        console.error("[VEXA role sync]", error);
+      }
+    }
+
     async function signInTelegram() {
       if (!tg || !tg.initData) {
         const botUrl = String(CFG.TELEGRAM_BOT_URL || "").trim();
@@ -324,11 +362,13 @@
       const button = $("telegramLogin");
       if (button) { button.disabled = true; button.textContent = "Подключаем Telegram…"; }
       try {
-        const response = await supabase.functions.invoke("telegram-auth", {
-          body: { init_data: tg.initData }
+        const response = await fetch("/api/auth/telegram", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json" },
+          body: JSON.stringify({ init_data: tg.initData })
         });
-        if (response.error) throw response.error;
-        const payload = response.data || {};
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Не удалось выполнить вход через Telegram.");
         if (!payload.ok || !payload.token_hash) throw new Error(payload.error || "Не удалось войти через Telegram.");
         const verified = await supabase.auth.verifyOtp({
           token_hash: payload.token_hash,
@@ -337,6 +377,7 @@
         if (verified.error) throw verified.error;
         state.session = verified.data.session;
         state.user = verified.data.user;
+        await syncRoleWithRender();
         await loadUserData();
         await refreshRewardStatus();
         showApp();
