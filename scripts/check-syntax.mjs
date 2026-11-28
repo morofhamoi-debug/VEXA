@@ -64,7 +64,7 @@ const invariants = [
   [/scope:\s*\[\s*["']profile["']\s*\]/, indexSource, "Telegram Login SDK must use supported profile scope"],
   [/fetch\("\/api\/bootstrap"/, indexSource, "Mini App account data must load through Render"],
   [/fetch\("\/api\/auth\/telegram-oidc"/, indexSource, "Website Telegram ID token must go to Render"],
-  [/const OWNER_ID = \(process\.env\.OWNER_ID \|\| process\.env\.BOT_OWNER_ID \|\| ""\)\.trim\(\)/, renderSource, "Render must use OWNER_ID with a legacy fallback"],
+  [/const OWNER_ID = \(process\.env\.OWNER_ID \|\| ""\)\.trim\(\)/, renderSource, "Render must read only OWNER_ID"],
   [/pathname === "\/api\/me"/, renderSource, "Render must expose the authenticated role resolver"],
   [/role_diagnostics:/, renderSource, "Render /api/me must expose safe role resolution diagnostics"],
   [/telegram_webhook_state: webhookRegistrationState/, renderSource, "Render health must report actual Telegram webhook registration state"],
