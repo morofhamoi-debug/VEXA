@@ -722,7 +722,8 @@
     }
 
     function bindAdminEvents(target) {
-      target.querySelectorAll("[data-admin-section]").forEach(function(button) {
+      const adminRoot = $("pageContent") || target;
+      adminRoot.querySelectorAll("[data-admin-section]").forEach(function(button) {
         button.addEventListener("click",function(){ haptic(); state.adminSection=button.dataset.adminSection; renderTab(); });
       });
       const search = $("adminSearchForm");
