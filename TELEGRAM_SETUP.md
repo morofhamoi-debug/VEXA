@@ -49,7 +49,7 @@ Do not use the archived iframe-based Telegram Login Widget or its old /setdomain
 ## Render endpoints
 
 - GET / — serves the Mini App.
-- GET /health — health and boolean configuration checks; never returns secret values.
+- GET /health — configuration checks plus live webhook registration state (pending/registered/failed/skipped); never returns secret values.
 - GET /api/config — exposes only the public Telegram Login Client ID.
 - POST /api/auth/telegram/nonce — creates a 5-minute, single-use server nonce stored hashed in Supabase.
 - POST /api/auth/telegram-oidc — forwards the OIDC ID token and nonce to the server-verifying Supabase Auth function.
