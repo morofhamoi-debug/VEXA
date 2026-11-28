@@ -1,0 +1,659 @@
+import { createClient } from "npm:@supabase/supabase-js@2.95.0";
+
+const JSON_HEADERS = { "content-type": "application/json" };
+const BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
+const WEBHOOK_SECRET = Deno.env.get("TELEGRAM_WEBHOOK_SECRET") || "";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
+let SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+try {
+  const secretKeys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}");
+  SERVICE_KEY = secretKeys.default || SERVICE_KEY;
+} catch {
+  // Keep the explicit service-role variable as a fallback.
+}
+const MINI_APP_URL = Deno.env.get("MINI_APP_URL") || "";
+const TG_API = "https://api.telegram.org/bot" + BOT_TOKEN + "/";
+let admin: any = null;
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+}
+
+function html(value: unknown) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch] || ch));
+}
+
+async function tg(method: string, payload: Record<string, unknown> = {}) {
+  const response = await fetch(TG_API + method, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(12000),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.ok !== true) {
+    throw new Error(String(result?.description || "Telegram API request failed"));
+  }
+  return result.result;
+}
+
+async function sendMessage(chatId: number | string, text: string, keyboard?: unknown[][]) {
+  return await tg("sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+  });
+}
+
+function miniUrl(assetId?: string, collectibleId?: string) {
+  if (!MINI_APP_URL) return null;
+  try {
+    const url = new URL(MINI_APP_URL);
+    if (assetId) url.searchParams.set("nft", assetId);
+    if (collectibleId) url.searchParams.set("collectible", collectibleId);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function homeKeyboard() {
+  const rows: unknown[][] = [
+    [
+      { text: "🎁 Мои NFT", callback_data: "my_nfts" },
+      { text: "💳 Баланс", callback_data: "balance" },
+    ],
+    [
+      { text: "🛍 Маркет", callback_data: "market" },
+      { text: "📋 Мои ордера", callback_data: "orders" },
+    ],
+    [
+      { text: "🎉 Получить 100", callback_data: "reward" },
+      { text: "📚 Каталог", callback_data: "catalog" },
+    ],
+  ];
+  const app = miniUrl();
+  if (app) rows.push([{ text: "Открыть Mini App", web_app: { url: app } }]);
+  rows.push([{ text: "ℹ️ Помощь", callback_data: "help" }]);
+  return rows;
+}
+
+async function ensureUser(from: any) {
+  const telegramId = String(from?.id || "");
+  if (!/^[0-9]{1,16}$/.test(telegramId)) throw new Error("Invalid Telegram user");
+  const firstName = String(from.first_name || "Пользователь").trim().slice(0, 64) || "Пользователь";
+  const lastName = String(from.last_name || "").trim().slice(0, 64);
+  const username = typeof from.username === "string" && /^[A-Za-z0-9_]{5,32}$/.test(from.username)
+    ? from.username
+    : null;
+  const displayName = (firstName + (lastName ? " " + lastName : "")).slice(0, 128);
+  const syntheticEmail = "tg_" + telegramId + "@telegram.vexa.invalid";
+  const fallbackHandle = ("tg" + telegramId).slice(0, 24);
+
+  const { data: linked, error: linkedError } = await admin
+    .from("market_telegram_accounts")
+    .select("user_id")
+    .eq("telegram_id", telegramId)
+    .maybeSingle();
+  if (linkedError) throw linkedError;
+
+  let authUser: any = null;
+  if (linked?.user_id) {
+    const { data, error } = await admin.auth.admin.getUserById(linked.user_id);
+    if (error) throw error;
+    authUser = data.user;
+  }
+
+  if (!authUser) {
+    const { data: allowlistedId, error: allowError } = await admin.rpc(
+      "market_resolve_admin_telegram",
+      { p_telegram_id: telegramId },
+    );
+    if (allowError) throw allowError;
+    if (allowlistedId) {
+      const { data, error } = await admin.auth.admin.getUserById(allowlistedId);
+      if (error) throw error;
+      authUser = data.user;
+    }
+  }
+
+  if (!authUser) {
+    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+    if (error) throw error;
+    authUser = (data.users || []).find((u: any) =>
+      String(u.email || "").toLowerCase() === syntheticEmail
+    ) || null;
+  }
+
+  if (!authUser) {
+    const { data, error } = await admin.auth.admin.createUser({
+      email: syntheticEmail,
+      email_confirm: true,
+      user_metadata: {
+        username: fallbackHandle,
+        display_name: displayName,
+        name: displayName,
+        telegram_username: username,
+      },
+      app_metadata: {
+        provider: "email",
+        providers: ["email"],
+        telegram_id: telegramId,
+        telegram_username: username,
+        telegram_first_name: firstName,
+        telegram_last_name: lastName,
+      },
+    });
+    if (error) {
+      const { data: recovered, error: recoverError } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+      if (recoverError) throw error;
+      authUser = (recovered.users || []).find((u: any) =>
+        String(u.email || "").toLowerCase() === syntheticEmail
+      ) || null;
+      if (!authUser) throw error;
+    } else {
+      authUser = data.user;
+    }
+  } else {
+    const { data, error } = await admin.auth.admin.updateUserById(authUser.id, {
+      user_metadata: {
+        ...(authUser.user_metadata || {}),
+        username: authUser.user_metadata?.username || fallbackHandle,
+        display_name: displayName,
+        name: displayName,
+        telegram_username: username,
+      },
+      app_metadata: {
+        ...(authUser.app_metadata || {}),
+        telegram_id: telegramId,
+        telegram_username: username,
+        telegram_first_name: firstName,
+        telegram_last_name: lastName,
+      },
+    });
+    if (error) throw error;
+    authUser = data.user;
+  }
+
+  const { data: oldProfile, error: profileLookupError } = await admin
+    .from("market_profiles").select("handle").eq("id", authUser.id).maybeSingle();
+  if (profileLookupError) throw profileLookupError;
+
+  let handle = oldProfile?.handle || fallbackHandle;
+  if (username && username.length <= 24) {
+    const { data: owner, error } = await admin
+      .from("market_profiles").select("id").eq("handle", username).maybeSingle();
+    if (error) throw error;
+    if (!owner || owner.id === authUser.id) handle = username;
+  }
+
+  const profilePatch: Record<string, unknown> = {
+    id: authUser.id,
+    handle,
+    display_name: displayName,
+  };
+  if (typeof from.photo_url === "string" && from.photo_url.startsWith("https://t.me/")) {
+    profilePatch.avatar_url = from.photo_url;
+  }
+  const { error: profileError } = await admin.from("market_profiles")
+    .upsert(profilePatch, { onConflict: "id" });
+  if (profileError) throw profileError;
+
+  const { error: walletError } = await admin.from("market_wallets").upsert({
+    user_id: authUser.id,
+    balance: 0,
+    reserved_balance: 0,
+    currency_code: "DEMO",
+  }, { onConflict: "user_id", ignoreDuplicates: true });
+  if (walletError) throw walletError;
+
+  const { error: mappingError } = await admin.from("market_telegram_accounts").upsert({
+    telegram_id: telegramId,
+    user_id: authUser.id,
+    telegram_username: username,
+    first_name: firstName,
+    last_name: lastName || null,
+    photo_url: null,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "telegram_id" });
+  if (mappingError) throw mappingError;
+
+  return { id: authUser.id, telegramId, firstName, displayName, username };
+}
+
+async function sendHome(chatId: number, user: any) {
+  await tg("setMyCommands", {
+    commands: [
+      { command: "start", description: "Главное меню" },
+      { command: "balance", description: "Мой баланс" },
+      { command: "nft", description: "Мои NFT" },
+      { command: "market", description: "Маркетплейс" },
+      { command: "orders", description: "Мои ордера" },
+      { command: "bonus", description: "Бонус за подписку" },
+      { command: "help", description: "Помощь" },
+    ],
+  }).catch(() => null);
+
+  const greeting = "Привет, <b>" + html(user.firstName) + "</b>!\n\n" +
+    "Добро пожаловать в <b>NFT 𝙺𝚑𝚊𝚖𝚘𝚒</b>.\n" +
+    "Управляй балансом, NFT и ордерами прямо здесь — Mini App открывать необязательно.";
+  const logo = MINI_APP_URL ? new URL("KH.JPEG", MINI_APP_URL).toString() : "";
+  if (logo) {
+    try {
+      await tg("sendPhoto", {
+        chat_id: chatId,
+        photo: logo,
+        caption: greeting,
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: homeKeyboard() },
+      });
+      return;
+    } catch (error) {
+      console.warn("[khamoi bot logo fallback]", error);
+    }
+  }
+  await sendMessage(chatId, greeting, homeKeyboard());
+}
+
+async function showBalance(chatId: number, user: any) {
+  const { data, error } = await admin.from("market_wallets")
+    .select("balance,reserved_balance,currency_code")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (error) throw error;
+  const balance = Number(data?.balance || 0);
+  const reserved = Number(data?.reserved_balance || 0);
+  await sendMessage(chatId,
+    "<b>💳 Твой баланс</b>\n\n" +
+    "Доступно: <b>" + balance.toLocaleString("ru-RU") + " " + html(data?.currency_code || "DEMO") + "</b>\n" +
+    "В ордерах: <b>" + reserved.toLocaleString("ru-RU") + " " + html(data?.currency_code || "DEMO") + "</b>\n\n" +
+    "<i>Это внутренний баланс платформы DEMO, не реальные рубли и не средства для вывода.</i>",
+    [[{ text: "↻ Обновить", callback_data: "balance" }, { text: "← Меню", callback_data: "home" }]]);
+}
+
+async function showMyNFTs(chatId: number, user: any) {
+  const { data: collectibles, error } = await admin.from("market_collectibles")
+    .select("id,serial_number,asset_id,minted_at")
+    .eq("owner_id", user.id)
+    .order("minted_at", { ascending: false })
+    .limit(40);
+  if (error) throw error;
+  if (!collectibles?.length) {
+    await sendMessage(chatId, "<b>🎁 Мои NFT</b>\n\nЗдесь пока пусто. Когда получишь первый NFT, он появится в этом разделе.",
+      [[{ text: "🛍 Открыть маркет", callback_data: "market" }, { text: "← Меню", callback_data: "home" }]]);
+    return;
+  }
+  const ids = [...new Set(collectibles.map((x: any) => x.asset_id))];
+  const { data: assets, error: assetsError } = await admin.from("market_assets")
+    .select("id,name,rarity,image_url")
+    .in("id", ids);
+  if (assetsError) throw assetsError;
+  const byId = new Map((assets || []).map((a: any) => [a.id, a]));
+  const keyboard: any[][] = [];
+  for (const item of collectibles) {
+    const asset: any = byId.get(item.asset_id) || {};
+    const label = String(asset.name || "NFT").slice(0, 28) + " #" + item.serial_number;
+    const row: any[] = [];
+    const url = miniUrl(item.asset_id, item.id);
+    if (url) row.push({ text: "🔎 " + label, web_app: { url } });
+    row.push({ text: "Продать", callback_data: "sell:" + item.id });
+    keyboard.push(row);
+  }
+  keyboard.push([{ text: "📋 Мои ордера", callback_data: "orders" }, { text: "← Меню", callback_data: "home" }]);
+  await sendMessage(chatId, "<b>🎁 Твои NFT</b>\nВыбери подарок: открыть его, выставить на продажу или вернуться к меню.", keyboard);
+}
+
+async function showCatalog(chatId: number) {
+  const { data, error } = await admin.from("market_assets")
+    .select("id,name,rarity,initial_price")
+    .eq("status", "published")
+    .order("published_at", { ascending: false })
+    .limit(25);
+  if (error) throw error;
+  if (!data?.length) {
+    await sendMessage(chatId, "Каталог пока пуст. Новые NFT появятся здесь после публикации.",
+      [[{ text: "← Меню", callback_data: "home" }]]);
+    return;
+  }
+  const keyboard = data.map((asset: any) => {
+    const url = miniUrl(asset.id);
+    return [url
+      ? { text: "🎁 " + String(asset.name).slice(0, 42), web_app: { url } }
+      : { text: "🎁 " + String(asset.name).slice(0, 42), callback_data: "catalog" }];
+  });
+  keyboard.push([{ text: "🛍 Лоты на рынке", callback_data: "market" }, { text: "← Меню", callback_data: "home" }]);
+  await sendMessage(chatId, "<b>📚 Каталог NFT</b>\nОпубликованные подарки платформы:", keyboard);
+}
+
+async function showMarket(chatId: number, user: any) {
+  const { data: orders, error } = await admin.from("market_orders")
+    .select("id,collectible_id,asset_id,price,user_id")
+    .eq("side", "sell")
+    .eq("status", "open")
+    .neq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(25);
+  if (error) throw error;
+  if (!orders?.length) {
+    await sendMessage(chatId, "<b>🛍 Маркет</b>\n\nСейчас нет открытых лотов на продажу.",
+      [[{ text: "🎁 Мои NFT", callback_data: "my_nfts" }, { text: "← Меню", callback_data: "home" }]]);
+    return;
+  }
+  const assetIds = [...new Set(orders.map((x: any) => x.asset_id))];
+  const { data: assets, error: assetsError } = await admin.from("market_assets")
+    .select("id,name,rarity")
+    .in("id", assetIds);
+  if (assetsError) throw assetsError;
+  const byId = new Map((assets || []).map((a: any) => [a.id, a]));
+  const keyboard = orders.map((order: any) => {
+    const asset: any = byId.get(order.asset_id) || {};
+    return [{
+      text: "Купить · " + String(asset.name || "NFT").slice(0, 22) + " · " +
+        Number(order.price).toLocaleString("ru-RU") + " DEMO",
+      callback_data: "buy:" + order.id,
+    }];
+  });
+  keyboard.push([{ text: "↻ Обновить", callback_data: "market" }, { text: "← Меню", callback_data: "home" }]);
+  await sendMessage(chatId, "<b>🛍 Открытые лоты</b>\nНажми «Купить», чтобы разместить встречный ордер. Покупка исполнится при совпадении условий.",
+    keyboard);
+}
+
+async function showOrders(chatId: number, user: any) {
+  const { data, error } = await admin.from("market_orders")
+    .select("id,asset_id,collectible_id,side,price,created_at")
+    .eq("user_id", user.id)
+    .eq("status", "open")
+    .order("created_at", { ascending: false })
+    .limit(30);
+  if (error) throw error;
+  if (!data?.length) {
+    await sendMessage(chatId, "<b>📋 Мои ордера</b>\n\nОткрытых ордеров пока нет.",
+      [[{ text: "🛍 Маркет", callback_data: "market" }, { text: "← Меню", callback_data: "home" }]]);
+    return;
+  }
+  const ids = [...new Set(data.map((x: any) => x.asset_id))];
+  const { data: assets, error: assetsError } = await admin.from("market_assets").select("id,name").in("id", ids);
+  if (assetsError) throw assetsError;
+  const byId = new Map((assets || []).map((a: any) => [a.id, a]));
+  const keyboard = data.map((order: any) => {
+    const asset: any = byId.get(order.asset_id) || {};
+    return [{
+      text: "Отменить · " + (order.side === "buy" ? "покупка" : "продажа") + " · " +
+        String(asset.name || "NFT").slice(0, 18) + " · " + Number(order.price).toLocaleString("ru-RU"),
+      callback_data: "cancel:" + order.id,
+    }];
+  });
+  keyboard.push([{ text: "← Меню", callback_data: "home" }]);
+  await sendMessage(chatId, "<b>📋 Твои открытые ордера</b>\nНажми на ордер, чтобы отменить его и освободить зарезервированный баланс.",
+    keyboard);
+}
+
+async function membership(telegramId: string) {
+  const response = await fetch("https://api.telegram.org/bot" + BOT_TOKEN + "/getChatMember", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: "@khamoi", user_id: Number(telegramId) }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.ok !== true) {
+    const description = String(result?.description || "Не удалось проверить подписку");
+    if (/user not found|participant_id_invalid|USER_ID_INVALID/i.test(description)) return false;
+    throw new Error(description);
+  }
+  const member = result.result || {};
+  return member.status === "creator" || member.status === "administrator" ||
+    member.status === "member" || (member.status === "restricted" && member.is_member === true);
+}
+
+async function claimReward(chatId: number, user: any) {
+  const subscribed = await membership(user.telegramId);
+  if (!subscribed) {
+    await sendMessage(chatId,
+      "<b>🎉 Бонус 100 DEMO</b>\n\nПодпишись на канал @khamoi, затем нажми «Проверить и получить».",
+      [
+        [{ text: "Подписаться на @khamoi", url: "https://t.me/khamoi" }],
+        [{ text: "Проверить и получить", callback_data: "reward" }],
+        [{ text: "← Меню", callback_data: "home" }],
+      ]);
+    return;
+  }
+
+  const { data, error } = await admin.rpc("market_claim_khamoi_subscription_reward", {
+    p_user_id: user.id,
+    p_telegram_id: user.telegramId,
+  });
+  if (error) throw error;
+  if (data?.awarded) {
+    await sendMessage(chatId,
+      "<b>✅ Бонус начислен</b>\n\nНа твой внутренний баланс добавлено <b>100 DEMO</b>.\nБаланс: <b>" +
+      Number(data.balance || 0).toLocaleString("ru-RU") + " DEMO</b>.",
+      [[{ text: "💳 Мой баланс", callback_data: "balance" }, { text: "← Меню", callback_data: "home" }]]);
+  } else {
+    await sendMessage(chatId, "Этот бонус уже был получен ранее. Повторно начислить его нельзя.",
+      [[{ text: "💳 Мой баланс", callback_data: "balance" }, { text: "← Меню", callback_data: "home" }]]);
+  }
+}
+
+async function tradingAllowed(user: any, action: "buy" | "sell") {
+  const { data: access, error: accessError } = await admin.rpc("market_user_access_status", { p_actor_id: user.id });
+  if (accessError) throw accessError;
+  if (action === "buy" && access?.can_trade !== true) throw new Error("Торговля недоступна для аккаунта");
+  if (action === "sell" && access?.can_list !== true) throw new Error("Выставление NFT недоступно для аккаунта");
+  const { data: market, error: marketError } = await admin.rpc("market_get_market_status");
+  if (marketError) throw marketError;
+  if (market?.trading_enabled !== true) throw new Error("Торговля временно приостановлена");
+}
+
+async function beginSell(chatId: number, user: any, collectibleId: string) {
+  const { data: collectible, error } = await admin.from("market_collectibles")
+    .select("id,owner_id,asset_id").eq("id", collectibleId).maybeSingle();
+  if (error) throw error;
+  if (!collectible || collectible.owner_id !== user.id) throw new Error("Этот NFT тебе не принадлежит");
+  await tradingAllowed(user, "sell");
+  await admin.from("market_telegram_bot_sessions").upsert({
+    telegram_id: user.telegramId,
+    user_id: user.id,
+    state: "awaiting_sell_price",
+    payload: { collectible_id: collectibleId },
+    expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: "telegram_id" });
+  await sendMessage(chatId,
+    "Отправь одним сообщением цену продажи в DEMO (целое положительное число).\nНапример: <b>250</b>\n\nДля отмены отправь /cancel.");
+}
+
+async function completeSell(chatId: number, user: any, rawPrice: string) {
+  const { data: session, error } = await admin.from("market_telegram_bot_sessions")
+    .select("state,payload,expires_at")
+    .eq("telegram_id", user.telegramId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!session || session.state !== "awaiting_sell_price" ||
+      !session.expires_at || new Date(session.expires_at).getTime() < Date.now()) {
+    await admin.from("market_telegram_bot_sessions").delete().eq("telegram_id", user.telegramId);
+    return false;
+  }
+  const price = Number(rawPrice.trim().replace(/\s/g, ""));
+  if (!Number.isSafeInteger(price) || price <= 0 || price > 9000000000000000) {
+    await sendMessage(chatId, "Цена должна быть целым числом больше нуля. Попробуй ещё раз или отправь /cancel.");
+    return true;
+  }
+  const collectibleId = String(session.payload?.collectible_id || "");
+  await tradingAllowed(user, "sell");
+  const { data, error: orderError } = await admin.rpc("market_submit_order_v2", {
+    p_actor_id: user.id,
+    p_collectible_id: collectibleId,
+    p_side: "sell",
+    p_price: price,
+    p_idempotency_key: crypto.randomUUID(),
+    p_scope: "collectible",
+  });
+  if (orderError) throw orderError;
+  await admin.from("market_telegram_bot_sessions").delete().eq("telegram_id", user.telegramId);
+  await sendMessage(chatId, "<b>✅ Ордер продажи создан</b>\nЦена: <b>" + price.toLocaleString("ru-RU") +
+    " DEMO</b>\nПосмотреть или отменить его можно в разделе «Мои ордера».",
+    [[{ text: "📋 Мои ордера", callback_data: "orders" }, { text: "← Меню", callback_data: "home" }]]);
+  return true;
+}
+
+async function buyOrder(chatId: number, user: any, orderId: string) {
+  const { data: order, error } = await admin.from("market_orders")
+    .select("id,collectible_id,price,side,status")
+    .eq("id", orderId).maybeSingle();
+  if (error) throw error;
+  if (!order || order.side !== "sell" || order.status !== "open") throw new Error("Лот уже недоступен");
+  await tradingAllowed(user, "buy");
+  const { data, error: buyError } = await admin.rpc("market_submit_order_v2", {
+    p_actor_id: user.id,
+    p_collectible_id: order.collectible_id,
+    p_side: "buy",
+    p_price: Number(order.price),
+    p_idempotency_key: crypto.randomUUID(),
+    p_scope: "collectible",
+  });
+  if (buyError) throw buyError;
+  const status = data?.status || "open";
+  await sendMessage(chatId,
+    status === "filled"
+      ? "✅ Сделка исполнена. NFT уже в твоей коллекции."
+      : "✅ Ордер покупки размещён. Он исполнится, когда найдётся встречная заявка.",
+    [[{ text: "🎁 Мои NFT", callback_data: "my_nfts" }, { text: "📋 Мои ордера", callback_data: "orders" }]]);
+}
+
+async function handleCallback(query: any, user: any) {
+  const chatId = query?.message?.chat?.id;
+  if (!chatId) return;
+  const data = String(query.data || "");
+  await tg("answerCallbackQuery", { callback_query_id: query.id }).catch(() => null);
+
+  if (data === "home") return await sendHome(chatId, user);
+  if (data === "balance") return await showBalance(chatId, user);
+  if (data === "my_nfts") return await showMyNFTs(chatId, user);
+  if (data === "catalog") return await showCatalog(chatId);
+  if (data === "market") return await showMarket(chatId, user);
+  if (data === "orders") return await showOrders(chatId, user);
+  if (data === "reward") return await claimReward(chatId, user);
+  if (data === "help") return await sendMessage(chatId,
+    "<b>Помощь NFT 𝙺𝚑𝚊𝚖𝚘𝚒</b>\n\n" +
+    "/start — главное меню\n/balance — баланс\n/nft — мои NFT\n/market — открытые лоты\n/orders — мои ордера\n/bonus — бонус за канал\n\n" +
+    "Кнопки позволяют смотреть коллекцию, создавать ордера продажи, покупать NFT и отменять собственные открытые ордера без Mini App.",
+    [[{ text: "← Меню", callback_data: "home" }]]);
+
+  if (data.startsWith("sell:")) return await beginSell(chatId, user, data.slice(5));
+  if (data.startsWith("buy:")) return await buyOrder(chatId, user, data.slice(4));
+  if (data.startsWith("cancel:")) {
+    const orderId = data.slice(7);
+    const { data: result, error } = await admin.rpc("market_cancel_order", {
+      p_actor_id: user.id,
+      p_order_id: orderId,
+    });
+    if (error) throw error;
+    return await sendMessage(chatId, "✅ Ордер отменён. Если в нём резервировался баланс, средства освобождены.",
+      [[{ text: "📋 Мои ордера", callback_data: "orders" }, { text: "← Меню", callback_data: "home" }]]);
+  }
+}
+
+async function processMessage(message: any, user: any) {
+  const chat = message.chat;
+  if (!chat || chat.type !== "private") return;
+  const chatId = chat.id;
+  const text = String(message.text || "").trim();
+  if (text.startsWith("/cancel")) {
+    await admin.from("market_telegram_bot_sessions").delete().eq("telegram_id", user.telegramId);
+    return await sendMessage(chatId, "Действие отменено.", [[{ text: "← Меню", callback_data: "home" }]]);
+  }
+
+  if (text.startsWith("/start") || text.startsWith("/menu")) return await sendHome(chatId, user);
+  if (text.startsWith("/balance")) return await showBalance(chatId, user);
+  if (text.startsWith("/nft")) return await showMyNFTs(chatId, user);
+  if (text.startsWith("/market")) return await showMarket(chatId, user);
+  if (text.startsWith("/orders")) return await showOrders(chatId, user);
+  if (text.startsWith("/bonus")) return await claimReward(chatId, user);
+  if (text.startsWith("/help")) {
+    return await sendMessage(chatId,
+      "<b>NFT 𝙺𝚑𝚊𝚖𝚘𝚒</b>\nУправляй NFT, балансом и ордерами кнопками в главном меню. Mini App не обязателен.",
+      homeKeyboard());
+  }
+
+  const handled = await completeSell(chatId, user, text);
+  if (!handled) await sendMessage(chatId, "Выбери действие в меню ниже. Для команд используй /help.", homeKeyboard());
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "GET") return json({
+    ok: true,
+    service: "NFT Khamoi Telegram Bot",
+    secrets_ready: {
+      telegram_bot_token: !!BOT_TOKEN,
+      telegram_webhook_secret: !!WEBHOOK_SECRET,
+      supabase_service_key: !!SERVICE_KEY,
+      mini_app_url: !!MINI_APP_URL
+    }
+  });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  if (!BOT_TOKEN || !WEBHOOK_SECRET || !SUPABASE_URL || !SERVICE_KEY) {
+    return json({ error: "Bot secrets are not configured: check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and Supabase service key" }, 503);
+  }
+  admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  const body = await req.json().catch(() => ({}));
+
+  // One-time setup action: call this endpoint from Supabase Function Test with
+  // x-setup-secret equal to TELEGRAM_WEBHOOK_SECRET and {"setup_webhook":true}.
+  if (body?.setup_webhook === true) {
+    if (req.headers.get("x-setup-secret") !== WEBHOOK_SECRET) return json({ error: "Unauthorized setup request" }, 401);
+    const webhookUrl = SUPABASE_URL + "/functions/v1/khamoi-bot";
+    const result = await tg("setWebhook", {
+      url: webhookUrl,
+      secret_token: WEBHOOK_SECRET,
+      allowed_updates: ["message", "callback_query"],
+      drop_pending_updates: false,
+    });
+    return json({ ok: true, webhook_set: result === true });
+  }
+
+  if (req.headers.get("x-telegram-bot-api-secret-token") !== WEBHOOK_SECRET) {
+    return json({ error: "Unauthorized webhook" }, 401);
+  }
+
+  const updateId = Number(body?.update_id);
+  if (!Number.isSafeInteger(updateId) || updateId < 0) return json({ ok: true, ignored: true });
+
+  const { error: dedupeError } = await admin.from("market_telegram_bot_updates")
+    .insert({ update_id: updateId });
+  if (dedupeError?.code === "23505") return json({ ok: true, duplicate: true });
+  if (dedupeError) {
+    console.error("[khamoi bot deduplication]", dedupeError);
+    return json({ error: "Could not register update" }, 500);
+  }
+
+  try {
+    const from = body?.message?.from || body?.callback_query?.from;
+    if (!from || body?.message?.chat?.type && body.message.chat.type !== "private") return json({ ok: true });
+    const user = await ensureUser(from);
+    if (body?.callback_query) {
+      await handleCallback(body.callback_query, user);
+    } else if (body?.message) {
+      await processMessage(body.message, user);
+    }
+    return json({ ok: true });
+  } catch (error) {
+    console.error("[khamoi bot update]", error);
+    // Keep the webhook acknowledged: the action error is sent to the user
+    // where possible and must not replay non-idempotent market orders.
+    const chatId = body?.message?.chat?.id || body?.callback_query?.message?.chat?.id;
+    if (chatId) {
+      await sendMessage(chatId, "Не удалось выполнить действие: " +
+        html(error instanceof Error ? error.message : "неизвестная ошибка")).catch(() => null);
+    }
+    return json({ ok: true, handled_with_error: true });
+  }
+});
