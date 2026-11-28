@@ -1,0 +1,16 @@
+{
+  "name": "vexa-telegram-webhook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx server.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.95.0",
+    "tsx": "^4.20.6"
+  }
+}
