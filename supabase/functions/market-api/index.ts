@@ -32,6 +32,18 @@ async function requireAdmin(ctx: any, actorId: string) {
   }
 }
 
+async function requireOwner(ctx: any, actorId: string) {
+  const { data, error } = await ctx.supabaseAdmin.rpc("market_owner_is_authorized", {
+    p_actor_id: actorId,
+  });
+  if (error) throw error;
+  if (data !== true) {
+    const err = new Error("Owner access required");
+    (err as any).status = 403;
+    throw err;
+  }
+}
+
 async function getRate(ctx: any) {
   const { data: cached, error: cacheError } = await ctx.supabaseAdmin
     .from("market_exchange_rates")
@@ -173,6 +185,16 @@ const handler = withSupabase({ auth: "user" }, async (req, ctx) => {
       result = data === true;
     } else if (action.startsWith("admin_")) {
       await requireAdmin(ctx, actorId);
+
+      const ownerOnlyActions = new Set([
+        "admin_adjust_balance",
+        "admin_mint_collectibles",
+        "admin_update_settings",
+        "admin_create_collection",
+        "admin_create_gift_type",
+        "admin_create_variant",
+      ]);
+      if (ownerOnlyActions.has(action)) await requireOwner(ctx, actorId);
 
       if (action === "admin_overview") {
         const { data, error } = await ctx.supabaseAdmin.rpc("market_admin_overview", {
@@ -345,6 +367,7 @@ const handler = withSupabase({ auth: "user" }, async (req, ctx) => {
             (duration !== null && (!Number.isSafeInteger(duration) || duration < 1 || duration > 525600))) {
           return response({ error: "Invalid restriction parameters" }, 400);
         }
+        if (body.restriction_type === "full_access") await requireOwner(ctx, actorId);
         const { data, error } = await ctx.supabaseAdmin.rpc("market_admin_set_restriction", {
           p_actor_id: actorId, p_user_id: body.user_id,
           p_restriction_type: body.restriction_type,
@@ -358,6 +381,7 @@ const handler = withSupabase({ auth: "user" }, async (req, ctx) => {
         if (type !== null && !["full_access","trading","listing","wallet","collectibles"].includes(type)) {
           return response({ error: "Invalid restriction type" }, 400);
         }
+        if (type === null || type === "full_access") await requireOwner(ctx, actorId);
         const { data, error } = await ctx.supabaseAdmin.rpc("market_admin_lift_restrictions", {
           p_actor_id: actorId, p_user_id: body.user_id, p_restriction_type: type,
         });
