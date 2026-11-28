@@ -208,7 +208,7 @@ async function handleBootstrap(req: Request) {
       client.from("market_wallets").select("balance,currency_code").eq("user_id", userId).maybeSingle(),
       client.from("market_assets").select("id,name,description,image_url,rarity,initial_price").eq("status", "published").order("published_at", { ascending: false }).limit(60),
       client.from("market_collections").select("id,name,description,cover_url").eq("status", "published").order("created_at", { ascending: false }).limit(40),
-      client.from("market_collectibles").select("id,serial_number,minted_at,asset_id").eq("owner_id", userId).order("minted_at", { ascending: false }).limit(100),
+      client.from("market_collectibles").select("id,serial_number,minted_at,asset_id,asset:market_assets(id,name,description,image_url,rarity,initial_price)").eq("owner_id", userId).order("minted_at", { ascending: false }).limit(100),
     ]);
     const failures = [
       ["market_profiles", profile.error], ["market_wallets", wallet.error],
