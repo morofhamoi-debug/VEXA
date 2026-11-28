@@ -440,7 +440,7 @@
         // This call is made synchronously in the user's click event so the SDK can open its popup.
         window.Telegram.Login.auth({
           client_id: login.clientId,
-          scope: ["openid", "profile"],
+          scope: ["profile"],
           lang: "ru",
           nonce: login.nonce
         }, async function(result) {
