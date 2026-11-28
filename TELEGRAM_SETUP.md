@@ -1,62 +1,80 @@
-# VEXA / Khamoi Telegram bot — Render deployment
+# VEXA — Render deployment and Telegram integration
 
-The Telegram bot webhook runs on a Render **Web Service**. Supabase remains the database and authentication backend for user profiles, wallets, NFTs, orders and reward claims.
+The Render Web Service serves the Mini App, the authenticated application API, and the Telegram bot webhook. Supabase remains the authoritative database and Auth provider; Supabase Edge Functions continue to validate Telegram initData and enforce the NFT marketplace's transactional rules behind Render's API proxy.
 
 ## Render service
 
-Connect the GitHub repository `morofhamoi-debug/VEXA`, branch `main`.
+Connect repository morofhamoi-debug/VEXA, branch main.
 
-- Runtime: Node
-- Build command: `npm install`
-- Start command: `npm start`
-- Health check path: `/health`
+- Runtime: Node.js 22 (see .node-version)
+- Build command: npm install
+- Start command: npm start
+- Health check path: /health
 
-The server listens on `0.0.0.0:$PORT`. Render supplies `PORT` and `RENDER_EXTERNAL_URL` automatically. On startup, the server registers Telegram's webhook at:
-
-`RENDER_EXTERNAL_URL/telegram/webhook`
-
-You can check the service at `/` or `/health`. The Telegram update endpoint is `/telegram/webhook`.
+The server listens on 0.0.0.0:$PORT. Render supplies PORT and RENDER_EXTERNAL_URL. The root / serves index.html; config.js remains browser-visible and contains only the Supabase publishable key.
 
 ## Required Render environment variables
 
-Add these in Render → your Web Service → Environment. Never commit their values to GitHub.
+Set these under Render → Web Service → Environment. Never commit their values to GitHub.
 
-- `TELEGRAM_BOT_TOKEN` — token from BotFather.
-- `TELEGRAM_WEBHOOK_SECRET` — private value containing only letters, digits, underscores or hyphens.
-- `SUPABASE_URL` — Supabase project URL.
-- `SUPABASE_SERVICE_ROLE_KEY` — Supabase service-role key. Keep it server-side only.
-- `BOT_OWNER_ID` — owner's numeric Telegram user ID, digits only.
-- `MINI_APP_URL` — public HTTPS URL serving the Mini App.
+- TELEGRAM_BOT_TOKEN — BotFather token.
+- TELEGRAM_WEBHOOK_SECRET — private random value made only of letters, digits, underscores or hyphens.
+- SUPABASE_URL — Supabase project URL.
+- SUPABASE_SERVICE_ROLE_KEY — service-role key, server-side only.
+- SUPABASE_PUBLISHABLE_KEY — Supabase publishable/anon key used by Render when proxying authenticated Edge Function requests. This key is public by design; it is not a substitute for user authorization.
+- OWNER_ID — owner's numeric Telegram user ID, digits only. This is the primary owner setting and is read only by Render.
 
 Optional:
-- `TELEGRAM_WEBHOOK_URL` — override the automatically generated webhook URL. Normally leave this unset; Render's `RENDER_EXTERNAL_URL` is used.
-- `SUPABASE_SECRET_KEYS` — legacy JSON fallback for the service key. Normally leave unset.
+- MINI_APP_URL — public HTTPS URL of the Mini App. When omitted, the Render service's own RENDER_EXTERNAL_URL/ is used.
+- TELEGRAM_WEBHOOK_URL — explicit webhook URL override. Normally leave unset; Render derives it as RENDER_EXTERNAL_URL/telegram/webhook.
+- BOT_OWNER_ID — legacy alias for OWNER_ID, retained temporarily for backward compatibility. Prefer OWNER_ID.
+- SUPABASE_ANON_KEY — legacy alias for SUPABASE_PUBLISHABLE_KEY.
+- SUPABASE_SECRET_KEYS — legacy JSON fallback for the service key; normally leave unset.
+
+## Render endpoints
+
+- GET / — serves the Mini App.
+- GET /health — health and boolean configuration checks; never returns secret values.
+- GET /api/me — validates the Supabase access token with Auth and resolves OWNER, ADMIN or USER.
+- GET /api/bootstrap — returns the authenticated user's profile, wallet, published NFT assets/collections and owned collectibles.
+- POST /api/auth/telegram — forwards Telegram initData to the HMAC-validating Supabase Auth function.
+- POST /api/reward — validates that the signed-in Supabase account matches its linked Telegram ID, then forwards the reward check/claim.
+- POST /api/market — validates the Supabase session and forwards the user JWT to the marketplace Edge Function.
+- POST /telegram/webhook — Telegram bot updates.
+
+Core Mini App profile, wallet, NFT list, role resolution, reward checks and marketplace/admin API requests are routed through Render. Supabase performs the underlying database operations.
+
+## OWNER / ADMIN / USER access
+
+Render reads OWNER_ID (or the temporary legacy alias BOT_OWNER_ID) and compares it with a Telegram ID stored on the verified Supabase account. Telegram identity originates from Telegram's signed Mini App initData or authenticated bot webhook update — not from a browser-supplied role or username.
+
+Render writes the resulting role into Auth app_metadata.vexa_role using the server-side service key. The user cannot update app_metadata from a normal client session. A database migration extends private.market_is_admin so OWNER is recognized by the same SQL authorization check used by the marketplace admin APIs. Existing private.market_admins membership continues to grant ADMIN. All other accounts resolve to USER.
+
+After changing OWNER_ID, restart/redeploy Render and sign in again through the Telegram Mini App. The client refreshes its Supabase session after Render assigns the trusted role. /id in the bot displays the Telegram account ID to compare locally with the Render environment setting; do not post the ID or secrets publicly.
 
 ## Webhook registration
 
-Webhook registration happens automatically when the Render process starts, using `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `RENDER_EXTERNAL_URL`.
+On startup Render calls Telegram setWebhook with:
 
-To register manually, send a POST request to `https://YOUR-SERVICE.onrender.com/telegram/webhook` with header `x-setup-secret: YOUR_TELEGRAM_WEBHOOK_SECRET` and JSON body `{"setup_webhook":true}`.
+RENDER_EXTERNAL_URL/telegram/webhook
 
-The live Telegram webhook is authenticated by Telegram's `X-Telegram-Bot-Api-Secret-Token` header. The secret check must remain enabled.
+The secret header X-Telegram-Bot-Api-Secret-Token is checked for every Telegram update. The webhook records update IDs in market_telegram_bot_updates to prevent duplicate processing. Do not enable polling alongside this webhook for the same bot.
+
+If manual registration is required, send a POST to https://YOUR-SERVICE.onrender.com/telegram/webhook with header x-setup-secret: YOUR_TELEGRAM_WEBHOOK_SECRET and JSON body {"setup_webhook":true}.
 
 ## Supabase Edge Function secrets
 
-The separate `khamoi-reward` Edge Function still verifies Telegram Mini App identity and checks channel membership. Keep these secrets configured in Supabase → Edge Functions → Secrets as well:
+Keep these in Supabase → Edge Functions → Secrets because the deployed functions use them internally:
 
-- `TELEGRAM_BOT_TOKEN`
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
+- TELEGRAM_BOT_TOKEN
+- SUPABASE_URL
+- SUPABASE_SERVICE_ROLE_KEY
 
-Do not put the service-role key or bot token in `config.js`, browser code, or GitHub.
+The deployed functions are tracked in this repository under supabase/functions/. Do not put the bot token or service-role key in config.js, browser code, or GitHub.
 
-## Owner access
+## Operational notes
 
-Set `BOT_OWNER_ID` in Render to the exact numeric ID returned by the bot's `/id` command. After Render deploys and the webhook is active, send `/start`; the bot should recognize the owner and show the owner panel. Use `/owner` to open it and `/id` to confirm your Telegram account ID.
-
-## Notes
-
-- The bot is a Render Web Service, not a Static Site or Background Worker.
-- Supabase is still the authoritative data store. Render hosts the bot's HTTP webhook process; it does not replace the Supabase database.
-- A free Render web service may spin down after inactivity. An always-on plan is preferable for a production Telegram webhook.
-- The previous `supabase/functions/khamoi-bot` source is retained for rollback, but the webhook should point to Render after this deployment.
+- Use a Render Web Service, not a Static Site or Background Worker.
+- Supabase is still the authoritative data store. Render hosts the public application/backend and proxies the authenticated Supabase operations; it does not replace PostgreSQL.
+- The previous supabase/functions/khamoi-bot source is retained for rollback. The active Telegram webhook should point to Render.
+- A free Render service may spin down after inactivity; check the current Render plan and operational requirements before relying on it for time-sensitive bot actions.
