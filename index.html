@@ -772,30 +772,38 @@
           try {
             const detail = await adminRequest("admin_user_details",{user_id:button.dataset.adminUser});
             const userActions = [];
-            if (state.role === "OWNER") userActions.push({label:"Изменить баланс",onClick:async function(){
-              const rawAmount = window.prompt("Изменение баланса в DEMO. Положительное число — начислить, отрицательное — списать.", "100");
-              if (rawAmount === null) return;
-              const amount = Number(rawAmount.trim());
-              if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > 1000000000) {
-                notice("Укажи целое ненулевое число в допустимом диапазоне.");
-                return;
+            if (state.role === "OWNER") userActions.push({
+              label:"Изменить баланс",
+              onClick:async function(){
+                const rawAmount = window.prompt("Изменение баланса в DEMO. Положительное число — начислить, отрицательное — списать.", "100");
+                if (rawAmount === null) return;
+                const amount = Number(rawAmount.trim());
+                if (!Number.isSafeInteger(amount) || amount === 0 || Math.abs(amount) > 1000000000) {
+                  notice("Укажи целое ненулевое число в допустимом диапазоне.");
+                  return;
+                }
+                const reason = window.prompt("Причина корректировки баланса (обязательно):", "Корректировка владельцем VEXA");
+                if (reason === null || !reason.trim()) return;
+                if (!window.confirm((amount > 0 ? "Начислить " : "Списать ") + Math.abs(amount) + " DEMO?")) return;
+                try {
+                  await adminRequest("admin_adjust_balance",{user_id:button.dataset.adminUser,amount:amount,reason:reason.trim()});
+                  notice("Баланс пользователя изменён.");
+                } catch(error) { notice(error.message || "Не удалось изменить баланс."); }
               }
-              const reason = window.prompt("Причина корректировки баланса (обязательно):", "Корректировка владельцем VEXA");
-              if (reason === null || !reason.trim()) return;
-              if (!window.confirm((amount > 0 ? "Начислить " : "Списать ") + Math.abs(amount) + " DEMO?")) return;
-              try {
-                await adminRequest("admin_adjust_balance",{user_id:button.dataset.adminUser,amount:amount,reason:reason.trim()});
-                notice("Баланс пользователя изменён.");
-              } catch(error) { notice(error.message || "Не удалось изменить баланс."); }
-            }});
-            userActions.push({label:"Ограничить торговлю на 24 часа",onClick:async function(){
+            });
+            userActions.push({
+              label:"Ограничить торговлю на 24 часа",
+              onClick:async function(){
                 if (!window.confirm("Ограничить торговлю этому пользователю на 24 часа?")) return;
                 try {
                   await adminRequest("admin_set_restriction",{user_id:button.dataset.adminUser,restriction_type:"trading",reason:"Административная проверка VEXA",duration_minutes:1440});
                   notice("Ограничение на торговлю установлено.");
                 } catch(error) { notice(error.message || "Не удалось установить ограничение."); }
-              }},
-              {label:state.role === "OWNER" ? "Снять все ограничения" : "Снять ограничение торговли",onClick:async function(){
+              }
+            });
+            userActions.push({
+              label:state.role === "OWNER" ? "Снять все ограничения" : "Снять ограничение торговли",
+              onClick:async function(){
                 const ownerAction = state.role === "OWNER";
                 if (!window.confirm(ownerAction ? "Снять все ограничения этого пользователя?" : "Снять только ограничение торговли?")) return;
                 try {
@@ -805,8 +813,8 @@
                   await adminRequest("admin_lift_restrictions",fields);
                   notice(ownerAction ? "Все ограничения сняты." : "Ограничение торговли снято.");
                 } catch(error) { notice(error.message || "Не удалось снять ограничения."); }
-              }},
-              {label:"Закрыть"}
+              }
+            });
             userActions.push({label:"Закрыть"});
             modal("Карточка пользователя",JSON.stringify(detail,null,2),userActions);
           } catch(error) { notice(error.message || "Не удалось открыть карточку пользователя."); }
