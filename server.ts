@@ -1,5 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { createServer } from "node:http";
+import { readFile, stat } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const JSON_HEADERS = { "content-type": "application/json" };
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
@@ -12,16 +15,102 @@ try {
 } catch {
   // Keep the explicit service-role variable as a fallback.
 }
-const MINI_APP_URL = (process.env.MINI_APP_URL || "").trim();
 const RENDER_EXTERNAL_URL = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/+$/, "");
+const MINI_APP_URL = (process.env.MINI_APP_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/` : "")).trim();
 const TELEGRAM_WEBHOOK_URL = (process.env.TELEGRAM_WEBHOOK_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/telegram/webhook` : "")).trim();
-const BOT_OWNER_ID = (process.env.BOT_OWNER_ID || "").trim();
-const BOT_OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(BOT_OWNER_ID);
+const OWNER_ID = (process.env.OWNER_ID || process.env.BOT_OWNER_ID || "").trim();
+const OWNER_ID_SOURCE = process.env.OWNER_ID?.trim() ? "OWNER_ID" : process.env.BOT_OWNER_ID?.trim() ? "BOT_OWNER_ID (legacy)" : "not configured";
+const OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(OWNER_ID);
+const ROOT_DIR = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const TG_API = "https://api.telegram.org/bot" + BOT_TOKEN + "/";
 let admin: any = null;
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+const STATIC_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".webp": "image/webp", ".gif": "image/gif", ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+};
+
+function getAdminClient() {
+  if (!SUPABASE_URL || !SERVICE_KEY) throw new Error("Supabase server credentials are not configured");
+  if (!admin) admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  return admin;
+}
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
+}
+
+async function serveStatic(pathname: string, method: string) {
+  let decodedPath: string;
+  try { decodedPath = decodeURIComponent(pathname); } catch { return json({ error: "Invalid URL path" }, 400); }
+  if (decodedPath.includes(String.fromCharCode(0)) || decodedPath.includes("\\")) return json({ error: "Invalid URL path" }, 400);
+  const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\\/+/, "");
+  const targetPath = resolve(ROOT_DIR, relativePath);
+  if (targetPath !== ROOT_DIR && !targetPath.startsWith(ROOT_DIR + sep)) return json({ error: "Forbidden" }, 403);
+  const contentType = STATIC_TYPES[extname(targetPath).toLowerCase()];
+  if (!contentType) return json({ error: "Not found" }, 404);
+  try {
+    const info = await stat(targetPath);
+    if (!info.isFile()) return json({ error: "Not found" }, 404);
+    const headers = {
+      "content-type": contentType, "content-length": String(info.size),
+      "x-content-type-options": "nosniff",
+      "cache-control": contentType.startsWith("text/html") || targetPath.endsWith("config.js") ? "no-cache" : "public, max-age=3600",
+    };
+    if (method === "HEAD") return new Response(null, { status: 200, headers });
+    return new Response(await readFile(targetPath), { status: 200, headers });
+  } catch (error: any) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return json({ error: "Not found" }, 404);
+    console.error("[render static]", error);
+    return json({ error: "Unable to serve file" }, 500);
+  }
+}
+
+async function handleMe(req: Request) {
+  const match = /^Bearer\\s+([^\\s]+)$/i.exec(req.headers.get("authorization") || "");
+  if (!match) return json({ error: "Authentication required" }, 401, { "cache-control": "no-store" });
+  try {
+    const client = getAdminClient();
+    const { data, error } = await client.auth.getUser(match[1]);
+    if (error || !data?.user) return json({ error: "Invalid or expired session" }, 401, { "cache-control": "no-store" });
+    const user = data.user;
+    let telegramId = String(user.app_metadata?.telegram_id || "").trim();
+    if (!/^[0-9]{1,16}$/.test(telegramId)) {
+      const { data: link, error: linkError } = await client.from("market_telegram_accounts")
+        .select("telegram_id").eq("user_id", user.id).maybeSingle();
+      if (linkError) throw linkError;
+      telegramId = String(link?.telegram_id || "").trim();
+    }
+    const isOwner = OWNER_ID_CONFIGURED && telegramId === OWNER_ID;
+    const { data: isAdmin, error: roleError } = await client.rpc("market_admin_is_authorized", { p_actor_id: user.id });
+    if (roleError) throw roleError;
+    const role = isOwner ? "OWNER" : isAdmin === true ? "ADMIN" : "USER";
+    const currentMetadata = user.app_metadata || {};
+    const refreshRequired = currentMetadata.vexa_role !== role;
+    if (refreshRequired) {
+      const { error: updateError } = await client.auth.admin.updateUserById(user.id, {
+        app_metadata: { ...currentMetadata, vexa_role: role },
+      });
+      if (updateError) throw updateError;
+    }
+    return json({
+      ok: true, role, refresh_required: refreshRequired,
+      permissions: { admin: role === "OWNER" || role === "ADMIN", owner: role === "OWNER" },
+      user: {
+        id: user.id, telegram_id: telegramId || null,
+        username: user.app_metadata?.telegram_username || user.user_metadata?.telegram_username || null,
+        display_name: user.user_metadata?.display_name || user.user_metadata?.name || null,
+      },
+    }, 200, { "cache-control": "no-store", "vary": "authorization" });
+  } catch (error) {
+    console.error("[render /api/me]", error instanceof Error ? error.message : "unknown error");
+    return json({ error: "Unable to resolve account role" }, 500, { "cache-control": "no-store" });
+  }
 }
 
 function html(value: unknown) {
@@ -234,7 +323,7 @@ async function ensureUser(from: any) {
     firstName,
     displayName,
     username,
-    isOwner: BOT_OWNER_ID_CONFIGURED && telegramId === BOT_OWNER_ID,
+    isOwner: OWNER_ID_CONFIGURED && telegramId === OWNER_ID,
   };
 }
 
@@ -422,8 +511,8 @@ async function countRows(table: string, filter?: { column: string; value: string
 }
 
 function ownerOnly(user: any) {
-  return BOT_OWNER_ID_CONFIGURED && user?.isOwner === true &&
-    String(user.telegramId) === BOT_OWNER_ID;
+  return OWNER_ID_CONFIGURED && user?.isOwner === true &&
+    String(user.telegramId) === OWNER_ID;
 }
 
 async function showOwnerPanel(chatId: number, user: any) {
@@ -496,7 +585,7 @@ async function showOwnerHealth(chatId: number, user: any) {
   const lines = [
     "Telegram Bot Token: " + (BOT_TOKEN ? "✅" : "❌"),
     "Webhook Secret: " + (WEBHOOK_SECRET ? "✅" : "❌"),
-    "BOT_OWNER_ID: " + (BOT_OWNER_ID_CONFIGURED ? "✅" : "❌"),
+    "OWNER_ID: " + (OWNER_ID_CONFIGURED ? "✅" : "❌"),
     "Supabase service key: " + (SERVICE_KEY ? "✅" : "❌"),
     "Render webhook URL: " + (TELEGRAM_WEBHOOK_URL ? "✅" : "❌"),
     "Mini App URL: " + (MINI_APP_URL ? "✅" : "❌"),
@@ -702,7 +791,7 @@ async function processMessage(message: any, user: any) {
   if (command === "/id") {
     return await sendMessage(chatId,
       "Твой Telegram ID: <code>" + html(user.telegramId) + "</code>\n" +
-      "Для владельца в Render используется переменная <code>BOT_OWNER_ID</code>.");
+      "Для владельца в Render используется переменная <code>OWNER_ID</code>.");
   }
   if (command === "/owner" || command === "/admin") {
     if (!ownerOnly(user)) {
@@ -734,30 +823,32 @@ async function processMessage(message: any, user: any) {
 
 async function handleRequest(req: Request) {
   const pathname = new URL(req.url).pathname;
-  if (pathname !== "/telegram/webhook" && !(req.method === "GET" && (pathname === "/" || pathname === "/health"))) return json({ error: "Not found" }, 404);
-
-  if (req.method === "GET") return json({
-    ok: true,
-    service: "NFT Khamoi Telegram Bot",
-    secrets_ready: {
-      telegram_bot_token: !!BOT_TOKEN,
-      telegram_webhook_secret: !!WEBHOOK_SECRET,
-      supabase_service_key: !!SERVICE_KEY,
-      mini_app_url: !!MINI_APP_URL,
-      bot_owner_id_configured: BOT_OWNER_ID_CONFIGURED,
-      render_webhook_url_configured: !!TELEGRAM_WEBHOOK_URL
-    }
-  });
+  if (pathname === "/health" && (req.method === "GET" || req.method === "HEAD")) {
+    return json({
+      ok: true, service: "VEXA Render API + Telegram Bot",
+      secrets_ready: {
+        telegram_bot_token: !!BOT_TOKEN, telegram_webhook_secret: !!WEBHOOK_SECRET,
+        supabase_service_key: !!SERVICE_KEY, mini_app_url: !!MINI_APP_URL,
+        owner_id_configured: OWNER_ID_CONFIGURED, owner_id_source: OWNER_ID_SOURCE,
+        render_webhook_url_configured: !!TELEGRAM_WEBHOOK_URL
+      }
+    }, 200, { "cache-control": "no-store" });
+  }
+  if (pathname === "/api/me") {
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return await handleMe(req);
+  }
+  if (pathname !== "/telegram/webhook") {
+    if (req.method === "GET" || req.method === "HEAD") return await serveStatic(pathname, req.method);
+    return json({ error: "Not found" }, 404);
+  }
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-
   if (!BOT_TOKEN || !WEBHOOK_SECRET || !SUPABASE_URL || !SERVICE_KEY) {
     return json({ error: "Bot secrets are not configured: check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render" }, 503);
   }
-  admin = createClient(SUPABASE_URL, SERVICE_KEY, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const body = await req.json().catch(() => ({}));
+  getAdminClient();
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Invalid JSON payload" }, 400);
 
   // Protected setup action. It can register the Render webhook manually if needed.
   if (body?.setup_webhook === true) {
