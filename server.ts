@@ -19,6 +19,7 @@ try {
 const RENDER_EXTERNAL_URL = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/+$/, "");
 const MINI_APP_URL = (process.env.MINI_APP_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/` : "")).trim();
 const TELEGRAM_WEBHOOK_URL = (process.env.TELEGRAM_WEBHOOK_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/telegram/webhook` : "")).trim();
+let TELEGRAM_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || "").trim().replace(/^@/, "");
 const OWNER_ID = (process.env.OWNER_ID || process.env.BOT_OWNER_ID || "").trim();
 const OWNER_ID_SOURCE = process.env.OWNER_ID?.trim() ? "OWNER_ID" : process.env.BOT_OWNER_ID?.trim() ? "BOT_OWNER_ID (legacy)" : "not configured";
 const OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(OWNER_ID);
@@ -101,6 +102,15 @@ async function proxyEdgeFunction(slug: string, body: unknown, accessToken?: stri
     console.error("[render edge proxy]", slug, error instanceof Error ? error.message : "unknown error");
     return json({ error: "Backend function is temporarily unavailable" }, 502);
   }
+}
+
+async function handleTelegramWidgetAuth(req: Request) {
+  const body = await req.json().catch(() => null);
+  const widgetData = body && typeof body === "object" ? (body as any).widget_data : null;
+  if (!widgetData || typeof widgetData !== "object" || Array.isArray(widgetData)) {
+    return json({ error: "Invalid Telegram Login Widget data" }, 400);
+  }
+  return await proxyEdgeFunction("telegram-auth", { widget_data: widgetData });
 }
 
 async function handleTelegramAuth(req: Request) {
@@ -973,6 +983,16 @@ async function handleRequest(req: Request) {
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     return await handleMe(req);
   }
+  if (pathname === "/api/config") {
+    if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return json({
+      telegram_bot_username: TELEGRAM_BOT_USERNAME || null,
+    }, 200, { "cache-control": "no-store" });
+  }
+  if (pathname === "/api/auth/telegram-widget") {
+    if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    return await handleTelegramWidgetAuth(req);
+  }
   if (pathname === "/api/auth/telegram") {
     if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
     return await handleTelegramAuth(req);
@@ -1063,6 +1083,8 @@ async function registerWebhook() {
     return;
   }
   try {
+    const botInfo = await tg("getMe");
+    if (botInfo?.username) TELEGRAM_BOT_USERNAME = String(botInfo.username).replace(/^@/, "");
     await tg("setWebhook", {
       url: TELEGRAM_WEBHOOK_URL,
       secret_token: WEBHOOK_SECRET,
