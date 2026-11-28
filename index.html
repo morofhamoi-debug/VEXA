@@ -174,7 +174,7 @@
       ? window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY)
       : null;
     const $ = (id) => document.getElementById(id);
-    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,role:"USER",roleInfo:null,roleError:null,dataError:null,webTelegramLogin:null,adminSection:"overview",adminSearch:"",tab:"gifts",filter:"gifts" };
+    const state = { session:null,user:null,profile:null,wallet:null,assets:[],collections:[],mine:[],reward:null,role:"USER",roleInfo:null,roleDiagnostics:null,roleError:null,dataError:null,webTelegramLogin:null,adminSection:"overview",adminSearch:"",tab:"gifts",filter:"gifts" };
 
     function escapeHtml(value) {
       return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch) {
@@ -334,6 +334,7 @@
     async function syncRoleWithRender() {
       state.role = "USER";
       state.roleInfo = null;
+      state.roleDiagnostics = null;
       state.roleError = null;
       if (!state.session || !state.session.access_token) return;
       async function requestRole(token) {
@@ -361,9 +362,11 @@
         }
         state.role = payload.role;
         state.roleInfo = payload.user || null;
+        state.roleDiagnostics = payload.role_diagnostics || null;
       } catch (error) {
         state.role = "USER";
         state.roleInfo = null;
+        state.roleDiagnostics = null;
         state.roleError = error && error.message ? error.message : "Проверка роли временно недоступна";
         console.error("[VEXA role sync]", error);
       }
@@ -590,7 +593,11 @@
         : '';
       const roleWarning = state.roleError
         ? '<div class="error-banner">Не удалось подтвердить роль. Административные права отключены до проверки сервером.</div>'
-        : '';
+        : state.role === "ADMIN" && state.roleDiagnostics && state.roleDiagnostics.owner_id_configured && state.roleDiagnostics.telegram_id_linked && !state.roleDiagnostics.owner_id_match
+          ? '<div class="error-banner">Telegram-аккаунт подтверждён, но его ID не совпадает с OWNER_ID в Render. Проверь переменную окружения владельца.</div>'
+          : state.roleDiagnostics && !state.roleDiagnostics.owner_id_configured
+            ? '<div class="error-banner">OWNER_ID не настроен в Render. Сейчас доступны только права, назначенные через список администраторов.</div>'
+            : '';
       return '<h1 class="page-title">Профиль</h1><p class="page-sub">Твой аккаунт NFT 𝙺𝚑𝚊𝚖𝚘𝚒</p>' +
         '<div class="profile-card"><div class="profile-main">' + avatar + '<div><div class="profile-name">' + escapeHtml(displayName()) + '</div>' +
         '<div class="profile-handle">' + (p.handle ? "@" + escapeHtml(p.handle) : "Пользователь NFT 𝙺𝚑𝚊𝚖𝚘𝚒") + '</div></div></div>' +
@@ -950,7 +957,7 @@
           haptic();
           await supabase.auth.signOut();
           state.session=null;state.user=null;state.profile=null;state.wallet=null;
-          state.role="USER";state.roleInfo=null;state.roleError=null;state.dataError=null;
+          state.role="USER";state.roleInfo=null;state.roleDiagnostics=null;state.roleError=null;state.dataError=null;
           showAuth();
         });
         const openAdmin = $("openAdmin");
