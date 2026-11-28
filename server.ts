@@ -486,8 +486,10 @@ async function showOwnerHealth(chatId: number, user: any) {
   const webhookUrl = String(webhook?.url || "");
   const webhookState = !webhook
     ? "не удалось получить"
-    : webhookUrl === expectedWebhook
-      ? "подключён к Render"
+    : !expectedWebhook
+      ? "адрес Render не настроен"
+      : webhookUrl === expectedWebhook
+        ? "подключён к Render"
       : webhookUrl
         ? "установлен другой адрес"
         : "не установлен";
@@ -806,11 +808,12 @@ async function handleRequest(req: Request) {
         html(error instanceof Error ? error.message : "неизвестная ошибка")).catch(() => null);
     }
     return json({ ok: true, handled_with_error: true });
-  }}
+  }
+}
 
 async function registerWebhook() {
   if (!BOT_TOKEN || !WEBHOOK_SECRET || !TELEGRAM_WEBHOOK_URL) {
-    console.warn("[render] Webhook auto-registration skipped: set BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and RENDER_EXTERNAL_URL");
+    console.warn("[render] Webhook auto-registration skipped: set TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and make sure RENDER_EXTERNAL_URL is available");
     return;
   }
   try {
