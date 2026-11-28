@@ -1012,7 +1012,7 @@ async function handleRequest(req: Request) {
   if (pathname === "/api/config") {
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     return json({
-      telegram_login_client_id: /^\\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID) ? TELEGRAM_LOGIN_CLIENT_ID : null,
+      telegram_login_client_id: /^\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID) ? TELEGRAM_LOGIN_CLIENT_ID : null,
     }, 200, { "cache-control": "no-store" });
   }
   if (pathname === "/api/auth/telegram/nonce") {
