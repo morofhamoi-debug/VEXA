@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createServer } from "node:http";
+import { createHash, randomBytes } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +20,7 @@ try {
 const RENDER_EXTERNAL_URL = (process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/+$/, "");
 const MINI_APP_URL = (process.env.MINI_APP_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/` : "")).trim();
 const TELEGRAM_WEBHOOK_URL = (process.env.TELEGRAM_WEBHOOK_URL || (RENDER_EXTERNAL_URL ? `${RENDER_EXTERNAL_URL}/telegram/webhook` : "")).trim();
-let TELEGRAM_BOT_USERNAME = (process.env.TELEGRAM_BOT_USERNAME || "").trim().replace(/^@/, "");
+const TELEGRAM_LOGIN_CLIENT_ID = (process.env.TELEGRAM_LOGIN_CLIENT_ID || "").trim();
 const OWNER_ID = (process.env.OWNER_ID || process.env.BOT_OWNER_ID || "").trim();
 const OWNER_ID_SOURCE = process.env.OWNER_ID?.trim() ? "OWNER_ID" : process.env.BOT_OWNER_ID?.trim() ? "BOT_OWNER_ID (legacy)" : "not configured";
 const OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(OWNER_ID);
@@ -104,13 +105,38 @@ async function proxyEdgeFunction(slug: string, body: unknown, accessToken?: stri
   }
 }
 
-async function handleTelegramWidgetAuth(req: Request) {
-  const body = await req.json().catch(() => null);
-  const widgetData = body && typeof body === "object" ? (body as any).widget_data : null;
-  if (!widgetData || typeof widgetData !== "object" || Array.isArray(widgetData)) {
-    return json({ error: "Invalid Telegram Login Widget data" }, 400);
+async function handleTelegramNonce() {
+  if (!TELEGRAM_LOGIN_CLIENT_ID) {
+    return json({ error: "Telegram Login Client ID is not configured on Render" }, 503);
   }
-  return await proxyEdgeFunction("telegram-auth", { widget_data: widgetData });
+  try {
+    const client = getAdminClient();
+    const now = new Date();
+    await client.from("market_telegram_oidc_nonces").delete()
+      .lt("expires_at", new Date(now.getTime() - 60 * 60 * 1000).toISOString());
+    const nonce = randomBytes(32).toString("base64url");
+    const nonceHash = createHash("sha256").update(nonce).digest("hex");
+    const { error } = await client.from("market_telegram_oidc_nonces").insert({
+      nonce_hash: nonceHash,
+      expires_at: new Date(now.getTime() + 5 * 60 * 1000).toISOString(),
+    });
+    if (error) throw error;
+    return json({ ok: true, nonce }, 200, { "cache-control": "no-store" });
+  } catch (error) {
+    console.error("[render telegram nonce]", (error as any)?.code || "nonce_store_error");
+    return json({ error: "Could not prepare Telegram sign-in" }, 500, { "cache-control": "no-store" });
+  }
+}
+
+async function handleTelegramOidcAuth(req: Request) {
+  const body = await req.json().catch(() => null);
+  const idToken = body && typeof body === "object" ? (body as any).id_token : null;
+  const nonce = body && typeof body === "object" ? (body as any).nonce : null;
+  if (typeof idToken !== "string" || !idToken || idToken.length > 16_384 ||
+      typeof nonce !== "string" || nonce.length < 32 || nonce.length > 128) {
+    return json({ error: "Invalid Telegram OIDC response" }, 400);
+  }
+  return await proxyEdgeFunction("telegram-auth", { id_token: idToken, nonce });
 }
 
 async function handleTelegramAuth(req: Request) {
@@ -986,12 +1012,16 @@ async function handleRequest(req: Request) {
   if (pathname === "/api/config") {
     if (req.method !== "GET") return json({ error: "Method not allowed" }, 405);
     return json({
-      telegram_bot_username: TELEGRAM_BOT_USERNAME || null,
+      telegram_login_client_id: /^\\d+$/.test(TELEGRAM_LOGIN_CLIENT_ID) ? TELEGRAM_LOGIN_CLIENT_ID : null,
     }, 200, { "cache-control": "no-store" });
   }
-  if (pathname === "/api/auth/telegram-widget") {
+  if (pathname === "/api/auth/telegram/nonce") {
     if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
-    return await handleTelegramWidgetAuth(req);
+    return await handleTelegramNonce();
+  }
+  if (pathname === "/api/auth/telegram-oidc") {
+    if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    return await handleTelegramOidcAuth(req);
   }
   if (pathname === "/api/auth/telegram") {
     if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -1083,8 +1113,6 @@ async function registerWebhook() {
     return;
   }
   try {
-    const botInfo = await tg("getMe");
-    if (botInfo?.username) TELEGRAM_BOT_USERNAME = String(botInfo.username).replace(/^@/, "");
     await tg("setWebhook", {
       url: TELEGRAM_WEBHOOK_URL,
       secret_token: WEBHOOK_SECRET,
