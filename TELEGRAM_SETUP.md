@@ -9,6 +9,7 @@ Open Supabase → Project → Edge Functions → Secrets and add:
 - `TELEGRAM_BOT_TOKEN` — token from BotFather (used by Telegram sign-in, membership checks and the bot).
 - `TELEGRAM_WEBHOOK_SECRET` — a private random value consisting only of letters, digits, underscores or hyphens. Keep it private.
 - `MINI_APP_URL` — the public HTTPS URL of the deployed Mini App root (the URL that serves `index.html`). Use the trailing slash if the site is deployed under a subpath.
+- `BOT_OWNER_ID` — your numeric Telegram user ID (digits only, without `@` or spaces). The bot compares it with Telegram's trusted `from.id` and grants owner-only commands only on an exact match.
 
 Never place these secrets in `config.js`, browser JavaScript, GitHub or messages. Do not use the Supabase `service_role` key in the frontend.
 
@@ -46,6 +47,14 @@ The bot menu supports:
 - checking and claiming the one-time channel bonus.
 
 Each NFT in the bot can open the corresponding item in the Mini App through a Telegram Web App button. The Mini App reads the `nft` / `collectible` query parameters after authentication.
+
+## Bot owner access
+
+Set the owner secret with the exact key name `BOT_OWNER_ID` and the owner's numeric Telegram ID as its value. Do not put the ID in frontend files or in GitHub. The bot reads this secret only on the server.
+
+After deployment, send `/start` to the bot. If the ID matches, the greeting will say that the owner was recognized and the main menu will show **👑 Панель владельца**. You can also send `/owner` or `/admin` directly. The owner panel contains platform counters and a bot/webhook health check. Other users do not receive the owner button or owner command in their per-chat command list, and every owner callback is checked again on the server.
+
+Send `/id` to display the Telegram ID associated with the current chat. Compare it with the value saved in `BOT_OWNER_ID`; do not share the secret value in chat.
 
 ## Logo
 
