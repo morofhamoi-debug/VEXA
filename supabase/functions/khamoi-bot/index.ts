@@ -14,7 +14,7 @@ try {
 const MINI_APP_URL = Deno.env.get("MINI_APP_URL") || "";
 // Legacy rollback handler only. The active bot reads OWNER_ID exclusively in Render.
 const BOT_OWNER_ID = (Deno.env.get("BOT_OWNER_ID") || "").trim();
-const BOT_BOT_OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(BOT_OWNER_ID);
+const BOT_OWNER_ID_CONFIGURED = /^[1-9][0-9]{0,15}$/.test(BOT_OWNER_ID);
 const TG_API = "https://api.telegram.org/bot" + BOT_TOKEN + "/";
 let admin: any = null;
 
