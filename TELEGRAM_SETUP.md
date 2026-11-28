@@ -1,20 +1,59 @@
-# VEXA — Telegram Mini App setup
+# NFT 𝙺𝚑𝚊𝚖𝚘𝚒 — Telegram / Supabase setup
 
-The main app is served from `index.html`. Public Supabase connection settings are in `config.js`.
+The Mini App is served from `index.html`. Public Supabase connection settings stay in `config.js`. Telegram bot tokens and webhook secrets must remain in Supabase Edge Function Secrets.
 
-## Telegram sign-in
+## Supabase Edge Function Secrets
 
-The Supabase project already contains the `telegram-auth` Edge Function. It verifies Telegram's signed `initData`, creates or reuses the Supabase Auth user, links the Telegram account, and returns a one-time Supabase magic-link token for the client to exchange into a session.
+Open Supabase → Project → Edge Functions → Secrets and add:
 
-Before production use:
+- `TELEGRAM_BOT_TOKEN` — token from BotFather (used by Telegram sign-in, membership checks and the bot).
+- `TELEGRAM_WEBHOOK_SECRET` — a private random value consisting only of letters, digits, underscores or hyphens. Keep it private.
+- `MINI_APP_URL` — the public HTTPS URL of the deployed Mini App root (the URL that serves `index.html`). Use the trailing slash if the site is deployed under a subpath.
 
-1. In Supabase Project Settings → Edge Functions → Secrets, add `TELEGRAM_BOT_TOKEN` using the token from BotFather. Never put this token in `config.js` or browser code.
-2. In `config.js`, set `TELEGRAM_BOT_URL` to the real bot link, for example `https://t.me/your_bot`. This is used only for the browser handoff message.
-3. In BotFather, configure the Mini App/menu button to open the deployed HTTPS URL of this VEXA site.
-4. Open the Mini App from the bot to test automatic Telegram sign-in and profile creation.
+Never place these secrets in `config.js`, browser JavaScript, GitHub or messages. Do not use the Supabase `service_role` key in the frontend.
 
-When the website is opened in an ordinary browser, the Telegram button intentionally shows a message instructing the visitor to open the bot. Telegram identity data is not accepted from ordinary browser form fields.
+## Channel subscription bonus
 
-## Email sign-in
+Add the bot as an administrator of channel `@khamoi`. It needs to be able to access member information; it does not need permission to post messages.
 
-The email button uses Supabase passwordless email sign-in. Configure the Supabase Auth URL allow-list to include the deployed VEXA site URL.
+The `khamoi-reward` Edge Function checks membership using Telegram `getChatMember`. The Mini App displays a join button and a check/claim button. The database uses a unique claim record and a single transaction, so the 100 DEMO bonus can only be issued once per Telegram account.
+
+Important: the current wallet schema is a simulation wallet with currency code `DEMO`. The reward is 100 internal DEMO units, not withdrawable rubles or a real-money deposit.
+
+## Bot webhook
+
+The `khamoi-bot` function is deployed at:
+
+`https://jdcypiuvykyfqfyllsji.supabase.co/functions/v1/khamoi-bot`
+
+After saving the secrets, open the Supabase Dashboard → Edge Functions → `khamoi-bot` → Test. Send a POST request with:
+
+- Header `x-setup-secret`: enter the same value you saved as `TELEGRAM_WEBHOOK_SECRET`.
+- JSON body: `{"setup_webhook":true}`.
+
+The function will call Telegram `setWebhook` and register the webhook URL. Normal Telegram webhook requests are authenticated with Telegram's `X-Telegram-Bot-Api-Secret-Token` header; do not disable that check.
+
+## Bot controls
+
+The bot menu supports:
+- wallet balance and reserved balance;
+- own NFT collection;
+- NFT catalog;
+- currently open sell listings;
+- creating sell orders by entering a DEMO price;
+- buying from an open sell listing;
+- viewing and cancelling the user's own open orders;
+- checking and claiming the one-time channel bonus.
+
+Each NFT in the bot can open the corresponding item in the Mini App through a Telegram Web App button. The Mini App reads the `nft` / `collectible` query parameters after authentication.
+
+## Logo
+
+The interface and bot photo fallback reference `KH.JPEG` at the root of the deployed website. Commit the image file to the root of the same GitHub branch that publishes `index.html`, with exactly this capitalization. The current repository tree does not yet contain that file, so the app will use its text fallback until the image is present.
+
+## Mini App launch
+
+In BotFather, configure the bot's menu button to open the deployed HTTPS URL of this Mini App. The Telegram bot should be started with `/start` once the webhook is set.
+
+When the website is opened outside Telegram, Telegram identity cannot be inferred from ordinary browser fields; open the app through Telegram for automatic account linking.
+
