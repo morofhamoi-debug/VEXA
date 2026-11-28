@@ -812,8 +812,8 @@ async function handleRequest(req: Request) {
 }
 
 async function registerWebhook() {
-  if (!BOT_TOKEN || !WEBHOOK_SECRET || !TELEGRAM_WEBHOOK_URL) {
-    console.warn("[render] Webhook auto-registration skipped: set TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET and make sure RENDER_EXTERNAL_URL is available");
+  if (!BOT_TOKEN || !WEBHOOK_SECRET || !SUPABASE_URL || !SERVICE_KEY || !TELEGRAM_WEBHOOK_URL) {
+    console.warn("[render] Webhook auto-registration skipped: check TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and RENDER_EXTERNAL_URL");
     return;
   }
   try {
